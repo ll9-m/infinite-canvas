@@ -1,0 +1,355 @@
+/* layout.css — 应用骨架布局 */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--color-text);
+  background: var(--color-bg);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  display: grid;
+  grid-template-rows: var(--toolbar-h) 1fr var(--statusbar-h);
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+/* ===== 顶部工具条 ===== */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--toolbar-h);
+  padding: 0 var(--space-3);
+  background: var(--color-bg-elevated);
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  z-index: 30;
+}
+
+.tb-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+}
+
+.tb-brand {
+  gap: var(--space-2);
+  padding-right: var(--space-1);
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, var(--color-primary), var(--color-accent));
+  color: #fff;
+  flex: 0 0 auto;
+}
+
+.brand-mark svg {
+  width: 18px;
+  height: 18px;
+}
+
+.brand-name {
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--color-text);
+}
+
+.tb-sep {
+  width: 1px;
+  height: 24px;
+  background: var(--color-border);
+  margin: 0 var(--space-2);
+  flex: 0 0 auto;
+}
+
+/* ===== 工作区 ===== */
+/* 画布始终占据整列宽度；属性面板以浮层覆盖，不挤压画布
+   （否则选中对象会改变画布尺寸，导致点击坐标与渲染错位） */
+.workspace {
+  display: grid;
+  grid-template-columns: var(--page-panel-w) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.workspace.has-inspector {
+  grid-template-columns: var(--page-panel-w) minmax(0, 1fr);
+}
+
+/* ===== 左侧页面列表 ===== */
+.page-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-bg-elevated);
+  border-right: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  flex: 0 0 auto;
+}
+
+.panel-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* 纵向排列：页面自上而下依次堆叠，滚动为纵向 */
+.page-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+  overflow-y: auto;
+  overflow-x: hidden;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+
+/* ===== 画布区 ===== */
+.stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--canvas-bg);
+  overscroll-behavior: none;
+}
+.board-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: default;
+}
+
+.board-canvas:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* ===== 右侧属性面板（浮层，覆盖在画布之上，不改变画布尺寸） ===== */
+.inspector {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--inspector-w);
+  z-index: 20;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--color-bg-elevated);
+  border-left: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-lg);
+  scrollbar-width: thin;
+}
+
+.inspector[hidden] {
+  display: none;
+}
+
+/* ===== 状态条 ===== */
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--statusbar-h);
+  padding: 0 var(--space-4);
+  background: var(--color-bg-elevated);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.status-item {
+  flex: 0 0 auto;
+}
+
+.status-right {
+  margin-left: auto;
+}
+
+/* ===== 提示条 ===== */
+.toast {
+  position: fixed;
+  top: calc(var(--toolbar-h) + var(--space-3));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: min(560px, calc(100vw - var(--space-6)));
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+.toast.is-error {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+}
+
+.toast.is-error::before {
+  content: "";
+  display: block;
+}
+
+/* ===== 小地图 ===== */
+.minimap {
+  position: absolute;
+  right: var(--space-4);
+  bottom: calc(var(--statusbar-h) + var(--space-8));
+  width: 200px;
+  height: 132px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  z-index: 10;
+}
+
+.minimap[hidden] {
+  display: none;
+}
+
+.minimap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+/* ===== 缩放条 ===== */
+.zoom-bar {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-md);
+  z-index: 10;
+  transition: right var(--dur-base) var(--ease);
+}
+
+/* 属性面板为右侧浮层，显示时缩放条与小地图需让位，避免被遮挡 */
+.workspace.has-inspector .zoom-bar {
+  right: calc(var(--inspector-w) + var(--space-4));
+}
+
+.workspace.has-inspector .minimap {
+  right: calc(var(--inspector-w) + var(--space-4));
+}
+
+.zoom-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--color-border);
+  margin: 0 var(--space-1);
+}
+
+.zoom-input {
+  width: 62px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.zoom-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* ===== 响应式 ===== */
+@media (max-width: 1180px) {
+  :root {
+    --page-panel-w: 168px;
+    --inspector-w: 232px;
+  }
+
+  .brand-name {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .workspace,
+  .workspace.has-inspector {
+    grid-template-columns: 132px minmax(0, 1fr);
+  }
+
+  .page-panel {
+    display: none;
+  }
+}

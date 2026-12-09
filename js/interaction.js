@@ -1,0 +1,394 @@
+/* interaction.js — 命中测试、选择、拖拽、缩放手柄、吸附参考线、等间距分布 */
+(function (global) {
+  'use strict';
+
+  var App = global.App || (global.App = {});
+  var interaction = (App.interaction = {});
+
+  var SNAP_THRESHOLD_PX = 6;
+  var HANDLE_HIT_PX = 8;
+
+  /* ---------- 命中测试 ---------- */
+
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var lenSq = dx * dx + dy * dy;
+    var t = lenSq === 0 ? 0 : ((px - x1) * dx + (py - y1) * dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    var cx = x1 + t * dx;
+    var cy = y1 + t * dy;
+    return Math.hypot(px - cx, py - cy);
+  }
+
+  function hitInk(el, wx, wy, tol) {
+    var pts = el.points || [];
+    if (!pts.length) return false;
+    if (pts.length === 1) {
+      return Math.hypot(wx - pts[0].x, wy - pts[0].y) <= tol;
+    }
+    for (var i = 0; i < pts.length - 1; i++) {
+      if (distToSegment(wx, wy, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= tol) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function hitShape(el, wx, wy) {
+    var x = Math.min(el.x, el.x + el.w);
+    var y = Math.min(el.y, el.y + el.h);
+    var w = Math.abs(el.w);
+    var h = Math.abs(el.h);
+    switch (el.kind) {
+      case 'line':
+        return distToSegment(wx, wy, el.x, el.y, el.x + el.w, el.y + el.h) <= 6;
+      case 'ellipse': {
+        var rx = w / 2;
+        var ry = h / 2;
+        if (rx <= 0 || ry <= 0) return false;
+        var nx = (wx - (x + rx)) / rx;
+        var ny = (wy - (y + ry)) / ry;
+        return nx * nx + ny * ny <= 1;
+      }
+      case 'triangle': {
+        var pts = [
+          [x + w / 2, y],
+          [x + w, y + h],
+          [x, y + h]
+        ];
+        return pointInTriangle(wx, wy, pts);
+      }
+      case 'diamond': {
+        var cx = x + w / 2;
+        var cy = y + h / 2;
+        return Math.abs(wx - cx) / (w / 2) + Math.abs(wy - cy) / (h / 2) <= 1;
+      }
+      case 'rect':
+      default:
+        return wx >= x && wx <= x + w && wy >= y && wy <= y + h;
+    }
+  }
+
+  function pointInTriangle(px, py, pts) {
+    function sign(ax, ay, bx, by, cx, cy) {
+      return (ax - cx) * (by - cy) - (bx - cx) * (ay - cy);
+    }
+    var d1 = sign(px, py, pts[0][0], pts[0][1], pts[1][0], pts[1][1]);
+    var d2 = sign(px, py, pts[1][0], pts[1][1], pts[2][0], pts[2][1]);
+    var d3 = sign(px, py, pts[2][0], pts[2][1], pts[0][0], pts[0][1]);
+    var hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+    var hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+    return !(hasNeg && hasPos);
+  }
+
+  /* 命中优先级：text/note/mindNode > shape > connector > ink */
+  var PRIORITY = { text: 5, note: 5, mindNode: 5, shape: 4, image: 3, connector: 2, ink: 1 };
+
+  interaction.hitTest = function (wx, wy) {
+    var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
+    if (!page) return null;
+    var tol = 6 / App.viewport.scale;
+    var elements = page.elements;
+    var best = null;
+    var bestScore = -1;
+
+    for (var i = 0; i < elements.length; i++) {
+      var el = elements[i];
+      var hit = false;
+      switch (el.type) {
+        case 'ink':
+          hit = hitInk(el, wx, wy, Math.max(tol, (el.width || 4) / 2 + 2));
+          break;
+        case 'shape':
+          hit = hitShape(el, wx, wy);
+          break;
+        case 'connector': {
+          var p = App.render.connectorEndpoints(el, page);
+          hit = distToSegment(wx, wy, p.x1, p.y1, p.x2, p.y2) <= Math.max(tol, 6);
+          break;
+        }
+        case 'image':
+          hit = wx >= el.x && wx <= el.x + el.w && wy >= el.y && wy <= el.y + el.h;
+          break;
+        case 'text':
+        case 'note':
+        case 'mindNode':
+          hit = wx >= el.x && wx <= el.x + el.w && wy >= el.y && wy <= el.y + el.h;
+          break;
+        default:
+          hit = false;
+      }
+      if (!hit) continue;
+      var score = (PRIORITY[el.type] || 0) + i * 0.001;
+      if (score > bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    return best;
+  };
+
+  /* 命中缩放手柄（屏幕坐标） */
+  interaction.hitHandle = function (sx, sy) {
+    var handles = App.render.overlay.handles;
+    if (!handles || !handles.length) return null;
+    for (var i = 0; i < handles.length; i++) {
+      var h = handles[i];
+      var p = App.viewport.toScreen(h.x, h.y);
+      if (Math.abs(sx - p.x) <= HANDLE_HIT_PX && Math.abs(sy - p.y) <= HANDLE_HIT_PX) {
+        return h.id;
+      }
+    }
+    return null;
+  };
+
+  /* ---------- 选择 ---------- */
+
+  interaction.select = function (ids, additive) {
+    var state = App.state;
+    if (!additive) {
+      state.selection = ids.slice();
+    } else {
+      var next = state.selection.slice();
+      ids.forEach(function (id) {
+        var idx = next.indexOf(id);
+        if (idx >= 0) next.splice(idx, 1);
+        else next.push(id);
+      });
+      state.selection = next;
+    }
+    App.onSelectionChanged();
+  };
+
+  interaction.clearSelection = function () {
+    if (!App.state.selection.length) return;
+    App.state.selection = [];
+    App.onSelectionChanged();
+  };
+
+  /* ---------- 吸附 ---------- */
+
+  function collectSnapTargets(page, excludeIds) {
+    var targets = { x: [], y: [] };
+    page.elements.forEach(function (el) {
+      if (excludeIds.indexOf(el.id) >= 0) return;
+      var b = App.model.bounds(el);
+      if (!b) return;
+      targets.x.push(b.x, b.x + b.w / 2, b.x + b.w);
+      targets.y.push(b.y, b.y + b.h / 2, b.y + b.h);
+    });
+    return targets;
+  }
+
+  /* 返回 { dx, dy, guides } —— 世界坐标下的吸附修正 */
+  interaction.computeSnap = function (movingBox, excludeIds, enabled) {
+    var empty = { dx: 0, dy: 0, guides: [] };
+    if (!enabled) return empty;
+    var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
+    if (!page) return empty;
+
+    var threshold = SNAP_THRESHOLD_PX / App.viewport.scale;
+    var targets = collectSnapTargets(page, excludeIds);
+
+    var movingXs = [movingBox.x, movingBox.x + movingBox.w / 2, movingBox.x + movingBox.w];
+    var movingYs = [movingBox.y, movingBox.y + movingBox.h / 2, movingBox.y + movingBox.h];
+
+    var bestX = null;
+    var bestY = null;
+
+    targets.x.forEach(function (tx) {
+      movingXs.forEach(function (mx) {
+        var d = tx - mx;
+        if (Math.abs(d) <= threshold && (bestX === null || Math.abs(d) < Math.abs(bestX.d))) {
+          bestX = { d: d, pos: tx };
+        }
+      });
+    });
+    targets.y.forEach(function (ty) {
+      movingYs.forEach(function (my) {
+        var d = ty - my;
+        if (Math.abs(d) <= threshold && (bestY === null || Math.abs(d) < Math.abs(bestY.d))) {
+          bestY = { d: d, pos: ty };
+        }
+      });
+    });
+
+    var guides = [];
+    var dx = 0;
+    var dy = 0;
+    if (bestX) {
+      dx = bestX.d;
+      guides.push({
+        axis: 'x',
+        pos: bestX.pos,
+        from: Math.min(movingBox.y + dy, bestX.pos),
+        to: Math.max(movingBox.y + movingBox.h + dy, bestX.pos)
+      });
+    }
+    if (bestY) {
+      dy = bestY.d;
+      guides.push({
+        axis: 'y',
+        pos: bestY.pos,
+        from: Math.min(movingBox.x + dx, bestY.pos),
+        to: Math.max(movingBox.x + movingBox.w + dx, bestY.pos)
+      });
+    }
+    return { dx: dx, dy: dy, guides: guides };
+  };
+
+  /* ---------- 等间距分布 ---------- */
+
+  interaction.distribute = function (ids, mode) {
+    var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
+    if (!page) return null;
+    var items = ids
+      .map(function (id) {
+        var el = App.model.findInPage(page, id);
+        if (!el) return null;
+        var b = App.model.bounds(el);
+        return b ? { id: id, el: el, b: b } : null;
+      })
+      .filter(Boolean);
+
+    if (items.length < 3) return null;
+
+    var snapshots = items.map(function (it) {
+      return { id: it.id, x: it.el.x, y: it.el.y };
+    });
+
+    /* 沿某轴等间距：
+       先求该轴上的整体跨度与元素总尺寸。
+       - 若总尺寸 ≤ 跨度：保持首尾贴合，等分间隙（间隙相等且端点不变）。
+       - 若总尺寸 > 跨度（元素在该轴上重叠）：间隙取 0，自最小位置依次排列，
+         保证元素不重叠且不出现负间隙导致的塌缩。 */
+    function distributeAxis(axis) {
+      var lead = axis === 'x' ? 'x' : 'y';
+      var size = axis === 'x' ? 'w' : 'h';
+      var sorted = items.slice().sort(function (a, b) {
+        return a.b[lead] - b.b[lead];
+      });
+
+      var minLead = sorted[0].b[lead];
+      var maxEnd = minLead;
+      var total = 0;
+      sorted.forEach(function (it) {
+        maxEnd = Math.max(maxEnd, it.b[lead] + it.b[size]);
+        total += it.b[size];
+      });
+
+      var span = maxEnd - minLead;
+      var gap = total <= span ? (span - total) / (sorted.length - 1) : 0;
+      var cursor = minLead;
+
+      sorted.forEach(function (it) {
+        it.el[lead] = cursor;
+        cursor += it.b[size] + gap;
+      });
+    }
+
+    if (mode === 'h' || mode === 'grid') distributeAxis('x');
+    if (mode === 'v' || mode === 'grid') distributeAxis('y');
+
+    /* 网格对齐：统一左上角基准线与统一宽高 */
+    if (mode === 'grid') {
+      var gridItems = items.slice().sort(function (a, b) {
+        return a.b.y - b.b.y || a.b.x - b.b.x;
+      });
+      var baseX = gridItems[0].b.x;
+      var baseY = gridItems[0].b.y;
+      var maxW = gridItems.reduce(function (m, it) {
+        return Math.max(m, it.b.w);
+      }, 0);
+      var maxH = gridItems.reduce(function (m, it) {
+        return Math.max(m, it.b.h);
+      }, 0);
+      gridItems.forEach(function (it) {
+        it.el.x = baseX;
+        it.el.y = baseY;
+        it.el.w = maxW;
+        it.el.h = maxH;
+      });
+    }
+
+    return snapshots;
+  };
+
+  /* ---------- 缩放（8 手柄） ---------- */
+
+  interaction.computeResize = function (handleId, startBox, wx, wy) {
+    var box = {
+      x: startBox.x,
+      y: startBox.y,
+      w: startBox.w,
+      h: startBox.h
+    };
+    var minSize = 8;
+    var fixedRight = startBox.x + startBox.w;
+    var fixedBottom = startBox.y + startBox.h;
+
+    switch (handleId) {
+      case 'e':
+        box.w = Math.max(minSize, wx - startBox.x);
+        break;
+      case 'w':
+        box.w = Math.max(minSize, fixedRight - wx);
+        box.x = fixedRight - box.w;
+        break;
+      case 's':
+        box.h = Math.max(minSize, wy - startBox.y);
+        break;
+      case 'n':
+        box.h = Math.max(minSize, fixedBottom - wy);
+        box.y = fixedBottom - box.h;
+        break;
+      case 'ne':
+        box.w = Math.max(minSize, wx - startBox.x);
+        box.h = Math.max(minSize, wy - startBox.y);
+        break;
+      case 'nw':
+        box.w = Math.max(minSize, fixedRight - wx);
+        box.h = Math.max(minSize, fixedBottom - wy);
+        box.x = fixedRight - box.w;
+        box.y = fixedBottom - box.h;
+        break;
+      case 'se':
+        box.w = Math.max(minSize, wx - startBox.x);
+        box.h = Math.max(minSize, wy - startBox.y);
+        break;
+      case 'sw':
+        box.w = Math.max(minSize, fixedRight - wx);
+        box.h = Math.max(minSize, wy - startBox.y);
+        box.x = fixedRight - box.w;
+        break;
+      default:
+        break;
+    }
+    return box;
+  };
+
+  /* ---------- 几何操作（供命令调用） ---------- */
+
+  interaction.translateElement = function (el, dx, dy) {
+    if (!el) return;
+    if (el.type === 'ink') {
+      el.points.forEach(function (p) {
+        p.x += dx;
+        p.y += dy;
+      });
+    } else if (el.type === 'connector') {
+      if (!el.fromId && !el.toId) {
+        el.x1 += dx;
+        el.y1 += dy;
+        el.x2 += dx;
+        el.y2 += dy;
+      }
+    } else {
+      el.x += dx;
+      el.y += dy;
+    }
+  };
+
+  interaction.SNAP_THRESHOLD_PX = SNAP_THRESHOLD_PX;
+})(window);

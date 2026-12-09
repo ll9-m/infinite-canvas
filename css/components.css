@@ -1,0 +1,474 @@
+/* components.css — 工具条、按钮、页面缩略图、属性面板、覆盖层等组件 */
+
+/* ===== 通用按钮 ===== */
+.tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 34px;
+  height: 34px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+  flex: 0 0 auto;
+}
+
+.tb-btn svg {
+  width: 19px;
+  height: 19px;
+  flex: 0 0 auto;
+}
+
+.tb-btn:hover:not(:disabled) {
+  background: var(--color-card-hover);
+  color: var(--color-text);
+}
+
+.tb-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.tb-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tb-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tb-btn[aria-pressed="true"] {
+  background: var(--color-primary);
+  color: #fff;
+  border-color: var(--color-primary-hover);
+}
+
+.tb-btn.is-active {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.tb-btn-sm {
+  min-width: 28px;
+  height: 28px;
+}
+
+.tb-btn-sm svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tb-btn-text {
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.tb-btn-danger:hover:not(:disabled) {
+  background: var(--color-danger);
+  color: #fff;
+}
+
+/* ===== 工具条内下拉与色板 ===== */
+.tb-select {
+  height: 30px;
+  max-width: 88px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.tb-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.tb-color {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.tb-color::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+
+.tb-color::-webkit-color-swatch {
+  border: none;
+  border-radius: 4px;
+}
+
+.tb-color:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tb-range {
+  width: 72px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+/* ===== 页面缩略图 ===== */
+.page-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  padding: var(--space-1);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.page-thumb:hover {
+  border-color: var(--color-border-strong);
+}
+
+.page-thumb:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.page-thumb[aria-selected="true"] {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.page-thumb.dragging {
+  opacity: 0.4;
+}
+
+.page-thumb.drag-over {
+  border-color: var(--color-accent);
+}
+
+.page-thumb canvas {
+  display: block;
+  width: 100%;
+  height: 100px;
+  border-radius: 4px;
+  background: var(--canvas-bg);
+}
+
+.page-thumb-name {
+  display: block;
+  margin-top: var(--space-1);
+  padding: 1px 2px;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  border-radius: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-thumb-name[contenteditable="true"] {
+  background: var(--color-bg);
+  outline: 1px solid var(--focus-ring);
+  color: var(--color-text);
+}
+
+.page-thumb-actions {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.page-thumb:hover .page-thumb-actions,
+.page-thumb:focus-within .page-thumb-actions {
+  opacity: 1;
+}
+
+.page-thumb-actions .tb-btn {
+  min-width: 22px;
+  height: 22px;
+  background: var(--color-bg);
+  border-color: var(--color-border);
+}
+
+.page-thumb-actions .tb-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.page-thumb-index {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(28, 25, 23, 0.72);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+/* ===== 属性面板 ===== */
+.insp-section {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.insp-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.insp-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.insp-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.insp-field label {
+  flex: 0 0 auto;
+  width: 14px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.insp-field input,
+.insp-field select {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.insp-field input:focus-visible,
+.insp-field select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.insp-field select {
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+.insp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.insp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.insp-btn:hover:not(:disabled) {
+  background: var(--color-card-hover);
+  color: var(--color-text);
+}
+
+.insp-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.insp-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.insp-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.insp-btn.is-danger:hover:not(:disabled) {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: #fff;
+}
+
+.insp-meta {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+/* ===== DOM 覆盖层（文本 / 便签 / 思维导图节点） ===== */
+.ov-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: hidden;
+  border-radius: 3px;
+}
+
+.ov-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* 键盘可达代理：透明占位，聚焦时给出可见焦点环 */
+.ov-proxy {
+  background: transparent;
+  border: 1px dashed transparent;
+}
+
+.ov-proxy:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-color: var(--focus-ring);
+}
+
+/* 文本与便签：内容在框内水平、垂直居中 */
+.ov-text,
+.ov-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.ov-text {
+  color: #fff;
+}
+
+html[data-theme="light"] .ov-text {
+  color: #1C1917;
+}
+
+.ov-note {
+  padding: 8px 10px;
+  color: #1C1917;
+  box-shadow: var(--shadow-md);
+}
+
+.ov-mind {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  color: #fff;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* 编辑框必须置于所有覆盖层节点之上，否则会被便签遮挡导致输入不可见 */
+.ov-editor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  margin: 0;
+  padding: 4px 6px;
+  border: 2px solid var(--focus-ring);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--text-md);
+  line-height: 1.4;
+  resize: none;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+
+.ov-editor:focus-visible {
+  outline: none;
+}
+
+/* ===== 舞台浮动提示 ===== */
+.stage-hint {
+  position: absolute;
+  left: 50%;
+  top: var(--space-4);
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  z-index: 8;
+}
+
+.stage-hint[hidden] {
+  display: none;
+}
+
+/* ===== 滚动条 ===== */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: var(--radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-muted);
+}

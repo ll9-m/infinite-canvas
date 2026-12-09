@@ -1,0 +1,371 @@
+/* model.js — 文档模型：Page / Element 类型、序列化与校验 */
+(function (global) {
+  'use strict';
+
+  var App = global.App || (global.App = {});
+  var model = (App.model = {});
+
+  var SCHEMA_VERSION = 1;
+  var uidCounter = 0;
+
+  function uid(prefix) {
+    uidCounter += 1;
+    return (
+      (prefix || 'el') +
+      '_' +
+      Date.now().toString(36) +
+      '_' +
+      uidCounter.toString(36) +
+      Math.random().toString(36).slice(2, 7)
+    );
+  }
+
+  model.uid = uid;
+
+  /* ---------- 元素工厂 ---------- */
+
+  var DEFAULTS = {
+    ink: function () {
+      return {
+        type: 'ink',
+        penType: 'hard',
+        color: '#7C3AED',
+        width: 4,
+        points: []
+      };
+    },
+    text: function () {
+      return {
+        type: 'text',
+        x: 0,
+        y: 0,
+        w: 240,
+        h: 40,
+        text: '',
+        fontSize: 20,
+        /* color 为 null 表示「跟随主题」，由渲染层按当前主题解析，
+           保证深/浅色主题下都有足够对比度；用户手动指定后即为固定值。 */
+        color: null,
+        align: 'left'
+      };
+    },
+    shape: function () {
+      return {
+        type: 'shape',
+        kind: 'rect',
+        x: 0,
+        y: 0,
+        w: 180,
+        h: 120,
+        fill: 'rgba(124,58,237,0.16)',
+        stroke: '#7C3AED',
+        stroke: '#7C3AED',
+        strokeWidth: 2
+      };
+    },
+    note: function () {
+      return {
+        type: 'note',
+        x: 0,
+        y: 0,
+        w: 190,
+        h: 150,
+        text: '',
+        bg: '#F5D76E',
+        color: '#1C1917',
+        fontSize: 16
+      };
+    },
+    image: function () {
+      return {
+        type: 'image',
+        x: 0,
+        y: 0,
+        w: 240,
+        h: 180,
+        dataUrl: '',
+        name: ''
+      };
+    },
+    connector: function () {
+      return {
+        type: 'connector',
+        x1: 0,
+        y1: 0,
+        x2: 0,
+        y2: 0,
+        style: 'arrow',
+        color: '#8B5CF6',
+        strokeWidth: 2,
+        fromId: null,
+        toId: null
+      };
+    },
+    mindNode: function () {
+      return {
+        type: 'mindNode',
+        x: 0,
+        y: 0,
+        w: 170,
+        h: 46,
+        text: '',
+        parentId: null,
+        level: 0,
+        color: '#7C3AED',
+        fontSize: 15
+      };
+    }
+  };
+
+  model.create = function (type, props) {
+    var factory = DEFAULTS[type];
+    if (!factory) throw new Error('未知元素类型: ' + type);
+    var el = factory();
+    el.id = uid(type);
+    if (props) {
+      Object.keys(props).forEach(function (k) {
+        el[k] = props[k];
+      });
+    }
+    return el;
+  };
+
+  /* ---------- 页面与文档 ---------- */
+
+  model.createPage = function (name, elements) {
+    return {
+      id: uid('page'),
+      name: name || '页面',
+      background: '#1C1917',
+      elements: elements || []
+    };
+  };
+
+  model.createDoc = function () {
+    var doc = { version: SCHEMA_VERSION, pages: [] };
+    doc.pages.push(model.createPage('页面 1'));
+    return doc;
+  };
+
+  model.currentPage = function (doc, pageId) {
+    var pages = doc.pages;
+    for (var i = 0; i < pages.length; i++) {
+      if (pages[i].id === pageId) return pages[i];
+    }
+    return pages[0] || null;
+  };
+
+  model.findPage = function (doc, pageId) {
+    for (var i = 0; i < doc.pages.length; i++) {
+      if (doc.pages[i].id === pageId) return doc.pages[i];
+    }
+    return null;
+  };
+
+  model.findElement = function (doc, elId) {
+    for (var i = 0; i < doc.pages.length; i++) {
+      var els = doc.pages[i].elements;
+      for (var j = 0; j < els.length; j++) {
+        if (els[j].id === elId) return els[j];
+      }
+    }
+    return null;
+  };
+
+  model.pageOf = function (doc, elId) {
+    for (var i = 0; i < doc.pages.length; i++) {
+      var els = doc.pages[i].elements;
+      for (var j = 0; j < els.length; j++) {
+        if (els[j].id === elId) return doc.pages[i];
+      }
+    }
+    return null;
+  };
+
+  model.indexOf = function (page, elId) {
+    for (var i = 0; i < page.elements.length; i++) {
+      if (page.elements[i].id === elId) return i;
+    }
+    return -1;
+  };
+
+  /* ---------- 几何 ---------- */
+
+  function inkBounds(el) {
+    var pts = el.points || [];
+    if (!pts.length) return null;
+    var minX = Infinity;
+    var minY = Infinity;
+    var maxX = -Infinity;
+    var maxY = -Infinity;
+    for (var i = 0; i < pts.length; i++) {
+      if (pts[i].x < minX) minX = pts[i].x;
+      if (pts[i].x > maxX) maxX = pts[i].x;
+      if (pts[i].y < minY) minY = pts[i].y;
+      if (pts[i].y > maxY) maxY = pts[i].y;
+    }
+    var pad = (el.width || 4) / 2 + 1;
+    return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+  }
+
+  model.bounds = function (el) {
+    if (!el) return null;
+    switch (el.type) {
+      case 'ink':
+        return inkBounds(el);
+      case 'connector': {
+        var pad = (el.strokeWidth || 2) / 2 + 1;
+        var minX = Math.min(el.x1, el.x2) - pad;
+        var minY = Math.min(el.y1, el.y2) - pad;
+        var maxX = Math.max(el.x1, el.x2) + pad;
+        var maxY = Math.max(el.y1, el.y2) + pad;
+        return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+      }
+      default:
+        return { x: el.x, y: el.y, w: el.w, h: el.h };
+    }
+  };
+
+  model.boundsOf = function (page, ids) {
+    var box = null;
+    ids.forEach(function (id) {
+      var el = model.findInPage(page, id);
+      if (!el) return;
+      var b = model.bounds(el);
+      if (!b) return;
+      if (!box) box = { x: b.x, y: b.y, w: b.w, h: b.h };
+      else {
+        var maxX = Math.max(box.x + box.w, b.x + b.w);
+        var maxY = Math.max(box.y + box.h, b.y + b.h);
+        box.x = Math.min(box.x, b.x);
+        box.y = Math.min(box.y, b.y);
+        box.w = maxX - box.x;
+        box.h = maxY - box.y;
+      }
+    });
+    return box;
+  };
+
+  model.findInPage = function (page, elId) {
+    if (!page) return null;
+    for (var i = 0; i < page.elements.length; i++) {
+      if (page.elements[i].id === elId) return page.elements[i];
+    }
+    return null;
+  };
+
+  model.center = function (el) {
+    var b = model.bounds(el);
+    if (!b) return { x: 0, y: 0 };
+    return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  };
+
+  /* ---------- 序列化与校验 ---------- */
+
+  model.clone = function (obj) {
+    return JSON.parse(JSON.stringify(obj));
+  };
+
+  model.serialize = function (doc) {
+    return {
+      version: SCHEMA_VERSION,
+      app: 'seewo-canvas-prototype',
+      exportedAt: new Date().toISOString(),
+      pages: doc.pages.map(function (page) {
+        return {
+          id: page.id,
+          name: page.name,
+          background: page.background,
+          elements: page.elements.map(function (el) {
+            var copy = model.clone(el);
+            if (copy.type === 'image') {
+              copy.dataUrl = String(copy.dataUrl || '').slice(0, 20 * 1024 * 1024);
+            }
+            return copy;
+          })
+        };
+      })
+    };
+  };
+
+  var VALID_TYPES = ['ink', 'text', 'shape', 'note', 'image', 'connector', 'mindNode'];
+
+  model.validate = function (raw) {
+    if (!raw || typeof raw !== 'object') {
+      return { ok: false, error: '文件内容不是有效的 JSON 对象' };
+    }
+    if (raw.version !== SCHEMA_VERSION) {
+      return { ok: false, error: '草稿版本不兼容（期望版本 ' + SCHEMA_VERSION + '，实际 ' + raw.version + '）' };
+    }
+    if (!Array.isArray(raw.pages) || raw.pages.length === 0) {
+      return { ok: false, error: '草稿缺少页面数据' };
+    }
+    var pages = [];
+    for (var i = 0; i < raw.pages.length; i++) {
+      var p = raw.pages[i];
+      if (!p || !Array.isArray(p.elements)) {
+        return { ok: false, error: '第 ' + (i + 1) + ' 页数据损坏' };
+      }
+      var elements = [];
+      for (var j = 0; j < p.elements.length; j++) {
+        var el = p.elements[j];
+        if (!el || !el.type || VALID_TYPES.indexOf(el.type) === -1) {
+          return { ok: false, error: '第 ' + (i + 1) + ' 页存在未知元素类型' };
+        }
+        if (typeof el.id !== 'string' || !el.id) {
+          return { ok: false, error: '第 ' + (i + 1) + ' 页存在缺少 id 的元素' };
+        }
+        elements.push(el);
+      }
+      pages.push({
+        id: typeof p.id === 'string' ? p.id : uid('page'),
+        name: typeof p.name === 'string' ? p.name : '页面 ' + (i + 1),
+        background: typeof p.background === 'string' ? p.background : '#1C1917',
+        elements: elements
+      });
+    }
+    return { ok: true, doc: { version: SCHEMA_VERSION, pages: pages } };
+  };
+
+  model.SCHEMA_VERSION = SCHEMA_VERSION;
+  model.VALID_TYPES = VALID_TYPES;
+
+  /* ---------- 笔迹点列简化（Ramer–Douglas–Peucker） ---------- */
+
+  model.simplifyPoints = function (points, tolerance) {
+    if (!points || points.length < 3) return points || [];
+    var tol = tolerance == null ? 0.6 : tolerance;
+
+    function rdp(pts, first, last, out) {
+      var maxDist = 0;
+      var index = -1;
+      var a = pts[first];
+      var b = pts[last];
+      var dx = b.x - a.x;
+      var dy = b.y - a.y;
+      var lenSq = dx * dx + dy * dy;
+      for (var i = first + 1; i < last; i++) {
+        var p = pts[i];
+        var t = lenSq === 0 ? 0 : ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
+        t = Math.max(0, Math.min(1, t));
+        var cx = a.x + t * dx;
+        var cy = a.y + t * dy;
+        var d = Math.hypot(p.x - cx, p.y - cy);
+        if (d > maxDist) {
+          maxDist = d;
+          index = i;
+        }
+      }
+      if (maxDist > tol && index > 0) {
+        rdp(pts, first, index, out);
+        rdp(pts, index, last, out);
+      } else {
+        out.push(pts[last]);
+      }
+    }
+
+    var out = [points[0]];
+    rdp(points, 0, points.length - 1, out);
+    return out;
+  };
+})(window);

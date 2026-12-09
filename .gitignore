@@ -1,0 +1,19 @@
+# 依赖与构建产物（本项目零构建，保留占位以防将来引入工具链）
+node_modules/
+dist/
+build/
+*.log
+npm-debug.log*
+
+# 编辑器与操作系统
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# 临时文件
+*.tmp
+*.bak
+~$*
