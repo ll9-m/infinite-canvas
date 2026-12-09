@@ -37,6 +37,11 @@ body {
 #app > .workspace { grid-row: 2; }
 #app > .statusbar { grid-row: 3; }
 
+/* 圆盘工具栏模式下收起顶栏整行，避免残留一条空白背景 */
+html[data-toolbar="disc"] #app {
+  grid-template-rows: 0 minmax(0, 1fr) var(--statusbar-h);
+}
+
 /* ===== 顶部工具条 ===== */
 .toolbar {
   display: flex;

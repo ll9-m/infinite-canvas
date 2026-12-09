@@ -254,24 +254,32 @@
 }
 
 /* ==================================================================
-   2) 圆盘工具栏（径向展开）
+   2) 圆盘工具栏（径向展开 + 拖动方向选中）
    ================================================================== */
 .radial-toolbar {
   position: absolute;
-  left: var(--space-4);
-  bottom: var(--space-4);
-  width: 0;
-  height: 0;
-  z-index: 22;
+  inset: 0;
+  z-index: 24;
   pointer-events: none;
 }
 
-/* 中心按钮始终可交互（悬停即展开），展开后工具按钮也可交互 */
-.radial-center {
-  pointer-events: auto;
+/* 灰色遮罩：圆盘之外不可穿透点击画布 */
+.radial-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
 }
 
-.radial-toolbar.is-open {
+.radial-toolbar.is-open .radial-scrim {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+/* 中心按钮始终可交互 */
+.radial-center {
   pointer-events: auto;
 }
 
@@ -281,8 +289,8 @@
 
 .radial-center {
   position: absolute;
-  left: 0;
-  bottom: 0;
+  left: var(--space-4);
+  bottom: var(--space-4);
   transform: translate(0, 0);
   width: 46px;
   height: 46px;
@@ -310,8 +318,8 @@
 
 .radial-items {
   position: absolute;
-  left: 23px;
-  bottom: 23px;
+  left: 39px;
+  bottom: 39px;
   width: 0;
   height: 0;
 }
@@ -369,6 +377,24 @@
   transform: rotate(var(--radial-angle)) translateX(var(--radial-radius, 132px))
     rotate(calc(-1 * var(--radial-angle))) scale(1.22) !important;
   z-index: 9999;
+}
+
+/* 拖动方向选中时的高亮项 */
+.radial-item.is-highlight {
+  background: var(--color-primary);
+  color: #fff;
+  transform: rotate(var(--radial-angle)) translateX(var(--radial-radius, 132px))
+    rotate(calc(-1 * var(--radial-angle))) scale(1.3) !important;
+  z-index: 9999;
+}
+
+.radial-item.is-highlight .radial-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) scale(1);
+  background: var(--color-primary);
+  color: #fff;
+  border-color: var(--color-primary);
 }
 
 .radial-item.is-active {
