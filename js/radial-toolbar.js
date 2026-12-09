@@ -1,6 +1,10 @@
-/* radial-toolbar.js — 圆盘工具栏：圆形按钮 + 悬停扇形展开
+/* radial-toolbar.js — 圆盘工具栏：圆形按钮 + 悬停/键盘扇形展开
    交互效果参考 Uiverse.io（by Tsiangana）的 tooltip-container 径向展开样式，
-   改写为可承载多个工具按钮的扇形菜单。 */
+   改写为可承载多个工具按钮的扇形菜单。
+
+   注意：容器为 0×0（按钮与展开项绝对定位在容器外），
+   因此不能依赖容器的 mouseenter/mouseleave —— 指针一旦移向展开项
+   就会立刻离开容器而误触发收起。改为逐个元素监听 + 延时关闭。 */
 (function (global) {
   'use strict';
 
@@ -11,6 +15,7 @@
   var panel = null;
   var centerBtn = null;
   var open = false;
+  var closeTimer = null;
 
   /* 扇形参数：按钮在画布左下角，工具沿「上 → 右」象限铺开。
      CSS 中 rotate(-90deg) 指向正上方，rotate(0deg) 指向正右，
@@ -18,6 +23,7 @@
   var START_ANGLE = -90;   /* 正上方 */
   var SPAN = 90;           /* 弧度跨度（度） */
   var RADIUS = 168;        /* 展开半径（屏幕像素） */
+  var CLOSE_DELAY = 320;   /* 指针移开后延时收起（毫秒） */
 
   /* 圆盘上的工具（顺序即扇形排列顺序） */
   var TOOLS = [
@@ -37,6 +43,32 @@
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
       'stroke-linecap="round" stroke-linejoin="round" width="' + (size || 20) + '" height="' + (size || 20) + '">' +
       inner + '</svg>';
+  }
+
+  function cancelClose() {
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+  }
+
+  function scheduleClose() {
+    cancelClose();
+    closeTimer = setTimeout(function () {
+      closeTimer = null;
+      radial.close();
+    }, CLOSE_DELAY);
+  }
+
+  /* 指针进入任一元素：展开并取消待执行的收起 */
+  function bindHover(el) {
+    el.addEventListener('mouseenter', function () {
+      cancelClose();
+      radial.show();
+    });
+    el.addEventListener('mouseleave', function () {
+      scheduleClose();
+    });
   }
 
   function build() {
@@ -60,6 +92,7 @@
     panel.setAttribute('aria-label', '圆盘工具栏');
 
     var n = TOOLS.length;
+
     TOOLS.forEach(function (tool, i) {
       var item = document.createElement('button');
       item.type = 'button';
@@ -69,13 +102,11 @@
       item.title = tool.label;
       /* 用独立的属性名，避免与顶栏工具按钮的 [data-tool] 选择器冲突 */
       item.dataset.radialTool = tool.id;
-      item.innerHTML = svg(tool.icon, 20);
 
-      /* 扇形展开：按钮位于画布左下角，工具沿右上方向铺开，
-         覆盖约 160° 弧线，保证所有按钮都留在可视区域内。 */
       var angle = START_ANGLE + (SPAN / n) * i;
       item.style.setProperty('--radial-angle', angle + 'deg');
       item.style.setProperty('--radial-radius', RADIUS + 'px');
+      item.innerHTML = svg(tool.icon, 20);
 
       var tip = document.createElement('span');
       tip.className = 'radial-tip';
@@ -88,15 +119,22 @@
         radial.activate(tool.id);
       });
 
+      /* 键盘聚焦时展开，便于 Tab 操作 */
+      item.addEventListener('focus', function () {
+        cancelClose();
+        radial.show();
+      });
+
+      bindHover(item);
       panel.appendChild(item);
     });
 
     centerBtn = document.createElement('button');
     centerBtn.type = 'button';
     centerBtn.className = 'radial-center';
-    centerBtn.setAttribute('aria-label', '打开圆盘工具栏');
+    centerBtn.setAttribute('aria-label', '圆盘工具栏');
     centerBtn.setAttribute('aria-expanded', 'false');
-    centerBtn.title = '圆盘工具栏';
+    centerBtn.title = '圆盘工具栏（Tab 键展开）';
     centerBtn.innerHTML = svg(
       '<circle cx="12" cy="12" r="3.2"></circle>' +
       '<path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"></path>',
@@ -108,13 +146,15 @@
       radial.toggle();
     });
 
-    /* 悬停即展开（径向展开交互），移开后自动收起 */
-    root.addEventListener('mouseenter', function () {
-      radial.show();
+    /* 键盘聚焦圆盘按钮时展开菜单（鼠标点击不触发，避免与 toggle 冲突） */
+    centerBtn.addEventListener('focus', function (e) {
+      if (e.target.matches && e.target.matches(':focus-visible')) {
+        cancelClose();
+        radial.show();
+      }
     });
-    root.addEventListener('mouseleave', function () {
-      radial.close();
-    });
+
+    bindHover(centerBtn);
 
     root.appendChild(panel);
     root.appendChild(centerBtn);
@@ -134,6 +174,7 @@
 
   radial.show = function () {
     build();
+    cancelClose();
     root.hidden = false;
     /* 下一帧加类，触发展开动画 */
     global.requestAnimationFrame(function () {
@@ -145,17 +186,44 @@
 
   radial.close = function () {
     if (!root) return;
+    cancelClose();
     root.classList.remove('is-open');
     open = false;
     if (centerBtn) centerBtn.setAttribute('aria-expanded', 'false');
-    /* 等待动画结束后隐藏 */
-    global.setTimeout(function () {
-      if (!open && root) root.hidden = true;
-    }, 260);
+    /* 注意：不能隐藏 root —— 圆盘中心按钮必须始终可见，否则无法再次展开 */
   };
 
   radial.isOpen = function () {
     return open;
+  };
+
+  /* 键盘：打开菜单并把焦点移到第一个工具 */
+  radial.openAndFocus = function () {
+    radial.show();
+    if (!panel) return;
+    var first = panel.querySelector('.radial-item');
+    if (first) {
+      global.setTimeout(function () {
+        try {
+          first.focus({ preventScroll: true });
+        } catch (err) {
+          first.focus();
+        }
+      }, 60);
+    }
+  };
+
+  /* 关闭菜单并把焦点交还给画布 */
+  radial.closeAndFocusCanvas = function () {
+    radial.close();
+    var canvas = document.getElementById('canvas');
+    if (canvas) {
+      try {
+        canvas.focus({ preventScroll: true });
+      } catch (err) {
+        canvas.focus();
+      }
+    }
   };
 
   radial.activate = function (toolId) {

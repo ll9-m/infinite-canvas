@@ -139,6 +139,35 @@
     /* Tab 交给浏览器原生焦点顺序处理（画布 → 覆盖层对象 → 其余区域）。
        若在此处拦截会造成键盘陷阱（WCAG 2.1.2），因此不阻止默认行为。 */
 
+    /* Tab：圆盘工具栏模式下用 Tab 展开工具组 */
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      var isDisc = App.state.toolbarStyle === 'disc' ||
+        document.documentElement.getAttribute('data-toolbar') === 'disc';
+      if (isDisc && App.radialToolbar) {
+        if (App.radialToolbar.isOpen()) {
+          /* 菜单已打开：让原生 Tab 在工具之间移动，不拦截 */
+          return;
+        }
+        /* 从画布按 Tab → 展开圆盘工具组并聚焦第一个工具 */
+        var canvas = document.getElementById('canvas');
+        if (canvas && document.activeElement === canvas) {
+          e.preventDefault();
+          App.radialToolbar.openAndFocus();
+          return;
+        }
+      }
+      return;
+    }
+
+    /* Escape：圆盘工具栏打开时先关闭菜单并把焦点交还画布 */
+    if (e.key === 'Escape') {
+      if (App.radialToolbar && App.radialToolbar.isOpen()) {
+        e.preventDefault();
+        App.radialToolbar.closeAndFocusCanvas();
+        return;
+      }
+    }
+
     /* Escape：取消选择 / 回到选择工具 */
     if (e.key === 'Escape') {
       App.interaction.clearSelection();

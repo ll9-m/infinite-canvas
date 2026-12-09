@@ -1,4 +1,7 @@
-/* settings.js — 设置：偏好存储、设置面板（外观 / 画笔 / 关于） */
+/* settings.js — 设置：偏好存储与设置面板
+   面板布局：每一项为独立的卡片区块，垂直排列，点击标题可展开 / 折叠。
+   原则：不放与顶栏按钮重复的项（网格 / 吸附 / 小地图 / 收起面板 / 笔型 / 颜色 /
+   粗细 / 形状等均已由工具栏直接控制），只保留工具栏无法直接设置的内容。 */
 (function (global) {
   'use strict';
 
@@ -10,15 +13,9 @@
   var DEFAULTS = {
     theme: 'dark',          /* dark | light | system */
     toolbarStyle: 'bar',    /* bar（长条）| disc（圆盘） */
-    gridOn: true,
-    snapOn: true,
-    minimapOn: false,
-    panelCollapsed: false,  /* 页面列表是否收起 */
-    penType: 'hard',
-    penWidth: 4,
-    penColor: '#7C3AED',
-    shapeKind: 'rect',
-    reduceMotion: false
+    autoSave: true,         /* 自动保存 */
+    undoLimit: 200,         /* 撤销步数上限 */
+    panelCollapsed: false   /* 页面列表是否收起（供初始态恢复） */
   };
 
   var values = null;
@@ -82,30 +79,13 @@
       case 'toolbarStyle':
         settings.applyToolbarStyle();
         break;
-      case 'gridOn':
-        if (App.render) App.render.request();
+      case 'undoLimit':
+        if (App.history) App.history.setLimit(value);
         break;
-      case 'snapOn':
-        break;
-      case 'minimapOn':
-        if (App.toggleMinimap) {
-          if (App.state.minimapOn !== value) App.toggleMinimap();
-        }
+      case 'autoSave':
         break;
       case 'panelCollapsed':
         settings.applyPanelCollapsed();
-        break;
-      case 'penType':
-        App.state.penType = value;
-        break;
-      case 'penWidth':
-        App.state.penWidth = value;
-        break;
-      case 'penColor':
-        App.state.penColor = value;
-        break;
-      case 'shapeKind':
-        App.state.shapeKind = value;
         break;
       default:
         break;
@@ -114,16 +94,10 @@
 
   settings.applyAll = function () {
     var v = read();
-    App.state.gridOn = v.gridOn;
-    App.state.snapOn = v.snapOn;
-    App.state.penType = v.penType;
-    App.state.penWidth = v.penWidth;
-    App.state.penColor = v.penColor;
-    App.state.shapeKind = v.shapeKind;
+    if (App.history) App.history.setLimit(v.undoLimit);
     settings.applyTheme();
     settings.applyToolbarStyle();
     settings.applyPanelCollapsed();
-    if (App.state.minimapOn !== v.minimapOn && App.toggleMinimap) App.toggleMinimap();
     if (App.render) App.render.request();
     if (App.overlay) App.overlay.sync();
   };
@@ -147,6 +121,7 @@
   settings.applyToolbarStyle = function () {
     var style = settings.get('toolbarStyle');
     document.documentElement.setAttribute('data-toolbar', style);
+    App.state.toolbarStyle = style;
     if (App.setToolbarStyle) App.setToolbarStyle(style);
   };
 
@@ -154,230 +129,260 @@
     var collapsed = settings.get('panelCollapsed');
     var workspace = document.getElementById('workspace');
     if (workspace) workspace.classList.toggle('panel-collapsed', !!collapsed);
-    var btn = document.querySelector('[data-action="toggle-panel"]');
-    if (btn) {
+    var btns = document.querySelectorAll('[data-action="toggle-panel"]');
+    Array.prototype.forEach.call(btns, function (btn) {
       btn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
-      btn.setAttribute('aria-label', collapsed ? '展开页面列表' : '收起页面列表');
-      btn.title = collapsed ? '展开页面列表' : '收起页面列表';
-    }
+    });
   };
 
   /* ---------- 设置面板 ---------- */
 
   var TABS = [
     { id: 'appearance', label: '外观' },
-    { id: 'pen', label: '画笔' },
     { id: 'about', label: '关于' }
   ];
 
   var activeTab = 'appearance';
+  var openItems = {};   /* 记录各区块的展开状态，切换分类时保持 */
 
-  function row(labelText, control) {
-    var row = document.createElement('div');
-    row.className = 'set-row';
-    var label = document.createElement('span');
-    label.className = 'set-label';
-    label.textContent = labelText;
-    row.appendChild(label);
-    row.appendChild(control);
-    return row;
+  /* 创建一个可展开 / 折叠的独立区块 */
+  function item(id, title, valueText, buildBody) {
+    var section = document.createElement('section');
+    section.className = 'set-item';
+    if (openItems[id] === undefined) openItems[id] = true;
+
+    var head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'set-item-head';
+    head.setAttribute('aria-expanded', openItems[id] ? 'true' : 'false');
+    head.setAttribute('aria-controls', 'set-body-' + id);
+
+    var titleEl = document.createElement('span');
+    titleEl.className = 'set-item-title';
+    titleEl.textContent = title;
+    head.appendChild(titleEl);
+
+    var valueEl = document.createElement('span');
+    valueEl.className = 'set-item-value';
+    valueEl.textContent = valueText || '';
+    head.appendChild(valueEl);
+
+    var caret = document.createElement('span');
+    caret.className = 'set-item-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    caret.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>';
+    head.appendChild(caret);
+
+    var body = document.createElement('div');
+    body.className = 'set-item-body';
+    body.id = 'set-body-' + id;
+
+    function apply(open) {
+      openItems[id] = open;
+      section.classList.toggle('is-open', open);
+      head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    apply(openItems[id]);
+
+    head.addEventListener('click', function () {
+      apply(head.getAttribute('aria-expanded') !== 'true');
+    });
+
+    section.appendChild(head);
+    section.appendChild(body);
+    if (buildBody) buildBody(body);
+    return section;
   }
 
-  function select(options, value, onChange) {
-    var sel = document.createElement('select');
-    sel.className = 'set-select';
+  /* 垂直排列的单选组 */
+  function radioGroup(name, options, current, onChange) {
+    var group = document.createElement('div');
+    group.className = 'set-options';
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', name);
     options.forEach(function (opt) {
-      var o = document.createElement('option');
-      o.value = opt.value;
-      o.textContent = opt.label;
-      if (opt.value === value) o.selected = true;
-      sel.appendChild(o);
+      var label = document.createElement('label');
+      label.className = 'set-option';
+      var input = document.createElement('input');
+      input.type = 'radio';
+      input.name = name;
+      input.value = opt.value;
+      input.checked = opt.value === current;
+      input.addEventListener('change', function () {
+        if (input.checked) onChange(opt.value);
+      });
+      var text = document.createElement('span');
+      text.className = 'set-option-text';
+      text.textContent = opt.label;
+      if (opt.hint) {
+        var hint = document.createElement('span');
+        hint.className = 'set-option-hint';
+        hint.textContent = opt.hint;
+        text.appendChild(hint);
+      }
+      label.appendChild(input);
+      label.appendChild(text);
+      group.appendChild(label);
     });
-    sel.addEventListener('change', function () {
-      onChange(sel.value);
-    });
-    return sel;
+    return group;
   }
 
-  function toggle(checked, onChange) {
+  function toggleRow(labelText, checked, onChange, hint) {
+    var wrap = document.createElement('div');
+    wrap.className = 'set-switch';
+
+    var text = document.createElement('span');
+    text.className = 'set-switch-text';
+    text.textContent = labelText;
+    if (hint) {
+      var h = document.createElement('span');
+      h.className = 'set-option-hint';
+      h.textContent = hint;
+      text.appendChild(h);
+    }
+
     var input = document.createElement('input');
     input.type = 'checkbox';
     input.className = 'set-toggle';
     input.checked = !!checked;
+    input.setAttribute('aria-label', labelText);
     input.addEventListener('change', function () {
       onChange(input.checked);
     });
-    return input;
+
+    wrap.appendChild(text);
+    wrap.appendChild(input);
+    return wrap;
   }
 
   function buildAppearance() {
     var frag = document.createDocumentFragment();
 
-    frag.appendChild(row('主题', select([
-      { value: 'dark', label: '深色' },
-      { value: 'light', label: '浅色' },
-      { value: 'system', label: '跟随系统' }
-    ], settings.get('theme'), function (v) {
-      settings.set('theme', v);
-      settings.applyTheme();
-    })));
+    /* ① 主题 */
+    frag.appendChild(item('theme', '主题', themeLabel(settings.get('theme')), function (body) {
+      body.appendChild(radioGroup('设置-主题', [
+        { value: 'dark', label: '深色', hint: '适合暗光环境与投影演示' },
+        { value: 'light', label: '浅色', hint: '适合明亮教室与打印' },
+        { value: 'system', label: '跟随系统', hint: '随操作系统的深浅色设置自动切换' }
+      ], settings.get('theme'), function (v) {
+        settings.set('theme', v);
+        settings.applyTheme();
+        settings.open();
+      }));
+    }));
 
-    frag.appendChild(row('工具栏样式', select([
-      { value: 'bar', label: '长条工具栏' },
-      { value: 'disc', label: '圆盘工具栏' }
-    ], settings.get('toolbarStyle'), function (v) {
-      settings.set('toolbarStyle', v);
-      settings.applyToolbarStyle();
-    })));
+    /* ② 工具栏样式 */
+    frag.appendChild(item('toolbar', '工具栏样式', toolbarLabel(settings.get('toolbarStyle')), function (body) {
+      body.appendChild(radioGroup('设置-工具栏', [
+        { value: 'bar', label: '长条工具栏', hint: '顶部横排的 3D 色片工具条' },
+        { value: 'disc', label: '圆盘工具栏', hint: '左下角圆形按钮，悬停或按 Tab 扇形展开' }
+      ], settings.get('toolbarStyle'), function (v) {
+        settings.set('toolbarStyle', v);
+        settings.applyToolbarStyle();
+        settings.open();
+      }));
+    }));
 
-    frag.appendChild(row('显示网格', toggle(settings.get('gridOn'), function (v) {
-      settings.set('gridOn', v);
-      App.state.gridOn = v;
-      App.render.request();
-    })));
+    /* ③ 自动保存（工具栏中没有对应按钮，不重复） */
+    frag.appendChild(item('autosave', '自动保存', settings.get('autoSave') ? '开启' : '关闭', function (body) {
+      body.appendChild(toggleRow('保存草稿到本地', settings.get('autoSave'), function (v) {
+        settings.set('autoSave', v);
+        settings.open();
+      }, '关闭后需手动导出 JSON 才会保留内容'));
+    }));
 
-    frag.appendChild(row('吸附对齐', toggle(settings.get('snapOn'), function (v) {
-      settings.set('snapOn', v);
-      App.state.snapOn = v;
-    })));
+    /* ④ 撤销步数上限（工具栏中没有对应按钮，不重复） */
+    frag.appendChild(item('undo', '撤销步数上限', settings.get('undoLimit') + ' 步', function (body) {
+      var wrap = document.createElement('div');
+      wrap.className = 'set-inline';
 
-    frag.appendChild(row('显示小地图', toggle(settings.get('minimapOn'), function (v) {
-      settings.set('minimapOn', v);
-      if (App.state.minimapOn !== v) App.toggleMinimap();
-    })));
+      var input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'set-number';
+      input.min = '10';
+      input.max = '1000';
+      input.step = '10';
+      input.value = String(settings.get('undoLimit'));
+      input.setAttribute('aria-label', '撤销步数上限');
 
-    frag.appendChild(row('收起页面列表', toggle(settings.get('panelCollapsed'), function (v) {
-      settings.set('panelCollapsed', v);
-      settings.applyPanelCollapsed();
-    })));
+      var unit = document.createElement('span');
+      unit.className = 'set-value';
+      unit.textContent = '步';
 
-    var tip = document.createElement('p');
-    tip.className = 'set-hint';
-    tip.textContent = '「圆盘工具栏」把工具收进画布右下角的圆形按钮，悬停即可扇形展开；「长条工具栏」为顶部的横排工具条。两者可随时在此切换。';
-    frag.appendChild(tip);
+      function commit() {
+        var v = parseInt(input.value, 10);
+        if (!isFinite(v)) return;
+        settings.set('undoLimit', v);
+        if (App.history) App.history.setLimit(v);
+        settings.open();
+      }
+      input.addEventListener('change', commit);
+      input.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+          input.blur();
+        }
+      });
+
+      wrap.appendChild(input);
+      wrap.appendChild(unit);
+      body.appendChild(wrap);
+
+      var tip = document.createElement('p');
+      tip.className = 'set-hint';
+      tip.textContent = '可撤销的操作数量上限，数值越大占用内存越多。';
+      body.appendChild(tip);
+    }));
 
     return frag;
   }
 
-  function buildPen() {
-    var frag = document.createDocumentFragment();
+  function themeLabel(v) {
+    return v === 'light' ? '浅色' : v === 'system' ? '跟随系统' : '深色';
+  }
 
-    frag.appendChild(row('默认笔型', select([
-      { value: 'hard', label: '硬笔' },
-      { value: 'brush', label: '毛笔' },
-      { value: 'highlighter', label: '荧光笔' }
-    ], settings.get('penType'), function (v) {
-      settings.set('penType', v);
-      App.state.penType = v;
-      var sel = document.getElementById('pen-type');
-      if (sel) sel.value = v;
-    })));
-
-    var widthWrap = document.createElement('div');
-    widthWrap.className = 'set-inline';
-    var width = document.createElement('input');
-    width.type = 'range';
-    width.min = '1';
-    width.max = '16';
-    width.step = '1';
-    width.className = 'set-range';
-    width.value = String(settings.get('penWidth'));
-    var widthVal = document.createElement('span');
-    widthVal.className = 'set-value';
-    widthVal.textContent = settings.get('penWidth') + ' px';
-    width.addEventListener('input', function () {
-      widthVal.textContent = width.value + ' px';
-    });
-    width.addEventListener('change', function () {
-      settings.set('penWidth', parseInt(width.value, 10));
-      App.state.penWidth = parseInt(width.value, 10);
-      var input = document.getElementById('pen-width');
-      if (input) input.value = width.value;
-    });
-    widthWrap.appendChild(width);
-    widthWrap.appendChild(widthVal);
-    frag.appendChild(row('默认粗细', widthWrap));
-
-    var colorWrap = document.createElement('div');
-    colorWrap.className = 'set-inline';
-    var color = document.createElement('input');
-    color.type = 'color';
-    color.className = 'set-color';
-    color.value = settings.get('penColor');
-    color.addEventListener('change', function () {
-      settings.set('penColor', color.value);
-      App.state.penColor = color.value;
-      var input = document.getElementById('pen-color');
-      if (input) input.value = color.value;
-    });
-    colorWrap.appendChild(color);
-    frag.appendChild(row('默认颜色', colorWrap));
-
-    var shapeRow = row('默认形状', select([
-      { value: 'rect', label: '矩形' },
-      { value: 'ellipse', label: '椭圆' },
-      { value: 'triangle', label: '三角形' },
-      { value: 'diamond', label: '菱形' },
-      { value: 'line', label: '直线' }
-    ], settings.get('shapeKind'), function (v) {
-      settings.set('shapeKind', v);
-      App.state.shapeKind = v;
-      var sel = document.getElementById('shape-kind');
-      if (sel) sel.value = v;
-    }));
-    frag.appendChild(shapeRow);
-
-    return frag;
+  function toolbarLabel(v) {
+    return v === 'disc' ? '圆盘工具栏' : '长条工具栏';
   }
 
   function buildAbout() {
     var frag = document.createDocumentFragment();
 
-    var info = document.createElement('div');
-    info.className = 'set-about';
+    frag.appendChild(item('about', '关于无限画布', 'v1.2.0', function (body) {
+      var desc = document.createElement('p');
+      desc.className = 'set-about-desc';
+      desc.textContent = '仿照希沃白板（Seewo EasiNote）无限画布板书功能的可交互 Web 原型。无限画布、多页板书、思维导图、SVG 导入导出。零构建、零依赖，可离线运行。';
+      body.appendChild(desc);
 
-    var title = document.createElement('div');
-    title.className = 'set-about-title';
-    title.textContent = '无限画布 · 希沃式白板原型';
-    info.appendChild(title);
+      var links = document.createElement('div');
+      links.className = 'set-about-links';
+      [
+        { label: '希沃白板官网', href: 'https://easinote.seewo.com/' },
+        { label: '视源股份产品页', href: 'https://www.cvtapi.com/product/xwbb' }
+      ].forEach(function (item) {
+        var a = document.createElement('a');
+        a.href = item.href;
+        a.textContent = item.label;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        links.appendChild(a);
+      });
+      body.appendChild(links);
 
-    var version = document.createElement('div');
-    version.className = 'set-about-line';
-    version.textContent = '版本 1.1.0 · 本地原型，无后端、无网络请求';
-    info.appendChild(version);
+      var shortcut = document.createElement('p');
+      shortcut.className = 'set-hint';
+      shortcut.textContent = '快捷键：V 选择 / P 画笔 / T 文本 / N 便签 / S 形状 / C 连线 / I 图片 / M 思维导图；方向键平移或移动选中对象；+/- 缩放；Ctrl+Z 撤销。圆盘工具栏下按 Tab 可展开工具组。';
+      body.appendChild(shortcut);
+    }));
 
-    var desc = document.createElement('p');
-    desc.className = 'set-hint';
-    desc.textContent = '仿照希沃白板（Seewo EasiNote）无限画布板书功能的交互原型：无限画布、多页板书、思维导图、SVG 导入导出。仅借鉴空间模型与交互骨架，未复制其素材与代码。';
-    info.appendChild(desc);
-
-    var links = document.createElement('div');
-    links.className = 'set-about-links';
-    [
-      { label: '希沃白板官网', href: 'https://easinote.seewo.com/' },
-      { label: '视源股份产品页', href: 'https://www.cvtapi.com/product/xwbb' }
-    ].forEach(function (item) {
-      var a = document.createElement('a');
-      a.href = item.href;
-      a.textContent = item.label;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      links.appendChild(a);
-    });
-    info.appendChild(links);
-
-    var shortcut = document.createElement('p');
-    shortcut.className = 'set-hint';
-    shortcut.textContent = '快捷键：V 选择 / P 画笔 / T 文本 / N 便签 / S 形状 / C 连线 / I 图片 / M 思维导图；方向键平移或移动选中对象；+/- 缩放；Ctrl+Z 撤销。';
-    info.appendChild(shortcut);
-
-    frag.appendChild(info);
     return frag;
   }
 
   var BUILDERS = {
     appearance: buildAppearance,
-    pen: buildPen,
     about: buildAbout
   };
 

@@ -570,8 +570,167 @@ body.has-modal {
 .settings-content {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
+  min-height: 200px;
+}
+
+/* ---------- 可展开 / 折叠的独立区块（垂直排列） ---------- */
+.set-item {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.set-item-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  background: transparent;
+  border: none;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.set-item-head:hover {
+  background: var(--color-card-hover);
+}
+
+.set-item-head:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.set-item-title {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+
+.set-item-value {
+  flex: 0 0 auto;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.set-item-caret {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--color-muted);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.set-item-caret svg {
+  width: 16px;
+  height: 16px;
+}
+
+.set-item.is-open .set-item-caret {
+  transform: rotate(180deg);
+}
+
+.set-item-body {
+  display: none;
+  padding: 0 var(--space-4) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.set-item.is-open .set-item-body {
+  display: block;
+  padding-top: var(--space-3);
+}
+
+/* 垂直排列的单选项 */
+.set-options {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-1);
-  min-height: 240px;
+}
+
+.set-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.set-option:hover {
+  background: var(--color-card-hover);
+}
+
+.set-option input {
+  margin: 2px 0 0;
+  accent-color: var(--color-primary);
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.set-option input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.set-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-base);
+  color: var(--color-text);
+}
+
+.set-option-hint {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+/* 开关行 */
+.set-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.set-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-base);
+  color: var(--color-text);
+}
+
+.set-number {
+  width: 96px;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.set-number:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.set-about-desc {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  color: var(--color-text-secondary);
 }
 
 .set-row {

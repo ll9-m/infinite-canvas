@@ -20,7 +20,9 @@
 
   history.push = function (cmd) {
     undoStack.push(cmd);
-    if (undoStack.length > MAX) undoStack.shift();
+    /* MAX 可在设置中调整 */
+    var limit = typeof MAX === 'number' && MAX > 0 ? MAX : 200;
+    if (undoStack.length > limit) undoStack.shift();
     redoStack.length = 0;
   };
 
@@ -62,5 +64,21 @@
     return cmd ? cmd.label : '';
   };
 
-  history.MAX = MAX;
+  /* 读取当前历史栈上限 */
+  Object.defineProperty(history, 'MAX', {
+    get: function () {
+      return MAX;
+    },
+    enumerable: true
+  });
+
+  /* 调整历史栈上限（设置面板可改） */
+  history.setLimit = function (n) {
+    var v = parseInt(n, 10);
+    if (!isFinite(v) || v < 10) v = 200;
+    if (v > 1000) v = 1000;
+    MAX = v;
+    while (undoStack.length > MAX) undoStack.shift();
+    return MAX;
+  };
 })(window);

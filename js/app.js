@@ -17,6 +17,7 @@
     shapeKind: 'rect',
     shapeFill: 'rgba(124,58,237,0.16)',
     pendingImagePos: null,
+    toolbarStyle: 'bar',
     gridOn: true,
     snapOn: true,
     minimapOn: false,
@@ -120,9 +121,12 @@
     }
     updateStatus();
     renderPageStrip();
-    App.storage.scheduleSave(function () {
-      return App.state.doc;
-    });
+    /* 自动保存可在设置中关闭 */
+    if (!App.settings || App.settings.get('autoSave')) {
+      App.storage.scheduleSave(function () {
+        return App.state.doc;
+      });
+    }
   };
 
   /* 移除当前页中已不存在的选中 id */
@@ -760,6 +764,7 @@
   /* 切换工具栏样式：bar（长条）| disc（圆盘） */
   App.setToolbarStyle = function (style) {
     var mode = style === 'disc' ? 'disc' : 'bar';
+    App.state.toolbarStyle = mode;
     document.documentElement.setAttribute('data-toolbar', mode);
     if (App.radialToolbar) {
       App.radialToolbar.setVisible(mode === 'disc');
@@ -767,7 +772,7 @@
     }
     /* 圆盘模式下顶栏隐藏，状态提示需给出替代入口 */
     if (mode === 'disc') {
-      App.toast('已切换为圆盘工具栏，点击画布右下角的圆形按钮展开工具');
+      App.toast('已切换为圆盘工具栏：悬停左下角圆形按钮，或按 Tab 展开工具');
     }
   };
 
