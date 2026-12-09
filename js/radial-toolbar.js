@@ -33,6 +33,7 @@
   var dragStartX = 0;
   var dragStartY = 0;
   var hoverItem = null;   /* 当前高亮的工具 */
+  var hubCtxCmd = null;    /* 中心面板当前展示属性的命令（粘性上下文） */
   var suppressClick = false; /* 拖动释放后抑制随后的 click */
 
   var originX = 0;        /* 菜单原点（相对画布） */
@@ -71,12 +72,20 @@
     return { x: ox, y: oy };
   }
 
-  function itemAtPoint(clientX, clientY) {
+  /* 指针到菜单原点的距离 */
+  function distanceToOrigin(clientX, clientY) {
     var r = stageRect();
     var dx = clientX - r.left - originX;
     var dy = clientY - r.top - originY;
-    var dist = Math.hypot(dx, dy);
+    return Math.hypot(dx, dy);
+  }
+
+  function itemAtPoint(clientX, clientY) {
+    var dist = distanceToOrigin(clientX, clientY);
     if (dist < INNER_R || dist > OUTER_R) return null;
+    var r = stageRect();
+    var dx = clientX - r.left - originX;
+    var dy = clientY - r.top - originY;
 
     /* 方位角：0° 为正上方，顺时针为正 */
     var phi = Math.atan2(dx, -dy) * 180 / Math.PI;
@@ -95,6 +104,12 @@
     if (hoverItem) hoverItem.classList.remove('is-highlight');
     hoverItem = item;
     if (hoverItem) hoverItem.classList.add('is-highlight');
+    /* 只有指向「带属性」的工具时，中心面板才切换到它；
+       指向没有属性的工具时保持原上下文，避免属性面板来回跳变。 */
+    if (hoverItem) {
+      var cmd = App.commands.byId(hoverItem.getAttribute('data-radial-cmd'));
+      if (cmd && cmd.props) hubCtxCmd = cmd;
+    }
     syncProps();
   }
 
@@ -199,10 +214,7 @@
 
   /* 当前该展示谁的属性：高亮的命令优先，其次是当前工具 */
   function contextCommand() {
-    if (hoverItem) {
-      var c = App.commands.byId(hoverItem.getAttribute('data-radial-cmd'));
-      if (c && c.props) return c;
-    }
+    if (hubCtxCmd) return hubCtxCmd;
     var active = App.commands.byId(App.state.activeTool);
     if (active && active.props) return active;
     return null;
@@ -450,8 +462,15 @@
       if (dragMode && !dragMoved && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 8) {
         dragMoved = true;
       }
-      /* 无论是否按下，移动鼠标都实时更新方向高亮 */
-      setHover(itemAtPoint(e.clientX, e.clientY));
+      /* 无论是否按下，移动鼠标都实时更新方向高亮。
+         向圆盘中心移动时（进入内侧判定区）保持当前高亮，
+         否则属性面板会在途中回退到当前工具的属性。 */
+      var hit = itemAtPoint(e.clientX, e.clientY);
+      if (hit) {
+        setHover(hit);
+      } else if (distanceToOrigin(e.clientX, e.clientY) > OUTER_R) {
+        setHover(null);   /* 远离圆盘才清除高亮 */
+      }
     });
 
     document.addEventListener('pointerup', function (e) {
@@ -606,6 +625,8 @@
 
   radial.activate = function (cmdId) {
     radial.close();
+    /* 换工具后，中心面板回到新工具的属性 */
+    hubCtxCmd = null;
     App.runCommand(cmdId);
   };
 
