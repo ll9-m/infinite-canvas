@@ -136,14 +136,18 @@
   };
 
   /* ---------- 设置面板 ---------- */
+  /* 面板为一张纵向列表，每一项都是独立的可展开 / 折叠卡片，
+     不再分「外观 / 关于」等分类标签 —— 分类标签会打断纵向阅读节奏。 */
 
-  var TABS = [
-    { id: 'appearance', label: '外观' },
-    { id: 'about', label: '关于' }
-  ];
+  var openItems = {};   /* 记录各区块的展开状态 */
+  var itemValueEls = {}; /* 各区块标题右侧的当前值文本 */
 
-  var activeTab = 'appearance';
-  var openItems = {};   /* 记录各区块的展开状态，切换分类时保持 */
+  /* 就地更新某一项的当前值显示（避免整体重建导致滚动位置与折叠状态丢失） */
+  function setItemValue(id, text) {
+    var el = itemValueEls[id];
+    if (el) el.textContent = text;
+  }
+  settings.setItemValue = setItemValue;
 
   /* 创建一个可展开 / 折叠的独立区块 */
   function item(id, title, valueText, buildBody) {
@@ -166,6 +170,7 @@
     valueEl.className = 'set-item-value';
     valueEl.textContent = valueText || '';
     head.appendChild(valueEl);
+    itemValueEls[id] = valueEl;
 
     var caret = document.createElement('span');
     caret.className = 'set-item-caret';
@@ -268,7 +273,7 @@
       ], settings.get('theme'), function (v) {
         settings.set('theme', v);
         settings.applyTheme();
-        settings.open();
+        setItemValue('theme', themeLabel(v));
       }));
     }));
 
@@ -280,7 +285,7 @@
       ], settings.get('toolbarStyle'), function (v) {
         settings.set('toolbarStyle', v);
         settings.applyToolbarStyle();
-        settings.open();
+        setItemValue('toolbar', toolbarLabel(v));
       }));
     }));
 
@@ -288,7 +293,7 @@
     frag.appendChild(item('autosave', '自动保存', settings.get('autoSave') ? '开启' : '关闭', function (body) {
       body.appendChild(toggleRow('保存草稿到本地', settings.get('autoSave'), function (v) {
         settings.set('autoSave', v);
-        settings.open();
+        setItemValue('autosave', v ? '开启' : '关闭');
       }, '关闭后需手动导出 JSON 才会保留内容'));
     }));
 
@@ -315,7 +320,7 @@
         if (!isFinite(v)) return;
         settings.set('undoLimit', v);
         if (App.history) App.history.setLimit(v);
-        settings.open();
+        setItemValue('undo', App.history.MAX + ' 步');
       }
       input.addEventListener('change', commit);
       input.addEventListener('keydown', function (e) {
@@ -386,35 +391,19 @@
     about: buildAbout
   };
 
+  /* 构建面板：所有区块纵向排列，互不嵌套 */
   function buildPanel() {
     var wrap = document.createElement('div');
     wrap.className = 'settings-panel';
 
-    var tabs = document.createElement('div');
-    tabs.className = 'settings-tabs';
-    tabs.setAttribute('role', 'tablist');
-    tabs.setAttribute('aria-label', '设置分类');
-
-    TABS.forEach(function (tab) {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'settings-tab';
-      btn.setAttribute('role', 'tab');
-      btn.setAttribute('aria-selected', tab.id === activeTab ? 'true' : 'false');
-      btn.textContent = tab.label;
-      btn.addEventListener('click', function () {
-        activeTab = tab.id;
-        settings.open();
-      });
-      tabs.appendChild(btn);
-    });
-
     var content = document.createElement('div');
     content.className = 'settings-content';
-    content.setAttribute('role', 'tabpanel');
-    content.appendChild(BUILDERS[activeTab]());
+    content.setAttribute('role', 'group');
+    content.setAttribute('aria-label', '设置项');
 
-    wrap.appendChild(tabs);
+    content.appendChild(buildAppearance());
+    content.appendChild(buildAbout());
+
     wrap.appendChild(content);
     return wrap;
   }
