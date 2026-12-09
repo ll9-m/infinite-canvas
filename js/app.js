@@ -745,6 +745,188 @@
     if (el.stZoom) el.stZoom.textContent = '缩放 ' + pct + '%';
   }
 
+  /* ---------- 工具条构建（由 commands.js 驱动） ---------- */
+
+  function makeDivider() {
+    var div = document.createElement('div');
+    div.className = 'tb-div';
+    div.setAttribute('role', 'separator');
+    div.setAttribute('aria-hidden', 'true');
+    div.textContent = '|';
+    return div;
+  }
+
+  /* 生成一个工具条目：按钮 + 随附的属性控件（画笔 / 形状） */
+  function makeUnit(cmd) {
+    var unit = document.createElement('div');
+    unit.className = 'tb-unit tb-group';
+    unit.setAttribute('data-cmd', cmd.id);
+    unit.setAttribute('data-section', cmd.section);
+    unit.setAttribute('role', 'group');
+    unit.setAttribute('aria-label', cmd.label);
+
+    var chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'tb-chip';
+    if (cmd.toggle) chip.classList.add('toggle-btn');
+    if (cmd.danger) chip.classList.add('tb-chip-danger');
+    if (cmd.kind === 'tool') {
+      chip.setAttribute('data-tool', cmd.tool);
+      chip.setAttribute('aria-pressed', cmd.tool === App.state.activeTool ? 'true' : 'false');
+    } else {
+      chip.setAttribute('data-action', cmd.action);
+      if (cmd.toggle) chip.setAttribute('aria-pressed', toggleState(cmd) ? 'true' : 'false');
+    }
+    chip.setAttribute('aria-label', cmd.label);
+    chip.setAttribute('data-tip', cmd.tip || cmd.label);
+    if (cmd.color) chip.style.setProperty('--color', cmd.color);
+    chip.innerHTML = App.commands.svg(cmd, 19);
+    unit.appendChild(chip);
+
+    if (cmd.props === 'pen') {
+      unit.appendChild(makePenType());
+      unit.appendChild(makePenColor());
+      unit.appendChild(makePenPalette());
+      unit.appendChild(makePenWidth());
+    } else if (cmd.props === 'shape') {
+      unit.appendChild(makeShapeKind());
+    }
+    return unit;
+  }
+
+  /* 开关型按钮的初始状态 */
+  function toggleState(cmd) {
+    if (cmd.id === 'toggle-snap') return !!App.state.snapOn;
+    if (cmd.id === 'toggle-grid') return !!App.state.gridOn;
+    if (cmd.id === 'toggle-minimap') return !!App.state.minimapOn;
+    return false;
+  }
+
+  function makeOption(value, text) {
+    var op = document.createElement('option');
+    op.value = value;
+    op.textContent = text;
+    return op;
+  }
+
+  function makePenType() {
+    var sel = document.createElement('select');
+    sel.id = 'pen-type';
+    sel.className = 'tb-select tb-select-3d';
+    sel.setAttribute('aria-label', '笔型');
+    sel.setAttribute('data-tip', '笔型');
+    sel.appendChild(makeOption('hard', '硬笔'));
+    sel.appendChild(makeOption('brush', '毛笔'));
+    sel.appendChild(makeOption('highlighter', '荧光笔'));
+    sel.value = App.state.penType;
+    return sel;
+  }
+
+  function makePenColor() {
+    var input = document.createElement('input');
+    input.type = 'color';
+    input.id = 'pen-color';
+    input.className = 'tb-color tb-color-hidden';
+    input.value = App.state.penColor;
+    input.setAttribute('aria-label', '画笔颜色（自定义）');
+    input.tabIndex = -1;
+    return input;
+  }
+
+  function makePenPalette() {
+    var box = document.createElement('div');
+    box.className = 'palette-items';
+    box.id = 'pen-palette';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', '画笔预设颜色');
+    return box;
+  }
+
+  function makePenWidth() {
+    var input = document.createElement('input');
+    input.type = 'range';
+    input.id = 'pen-width';
+    input.className = 'tb-range tb-range-3d';
+    input.min = '1';
+    input.max = '16';
+    input.step = '1';
+    input.value = String(App.state.penWidth);
+    input.setAttribute('aria-label', '画笔粗细');
+    input.setAttribute('data-tip', '画笔粗细');
+    return input;
+  }
+
+  function makeShapeKind() {
+    var sel = document.createElement('select');
+    sel.id = 'shape-kind';
+    sel.className = 'tb-select tb-select-3d';
+    sel.setAttribute('aria-label', '形状类型');
+    sel.setAttribute('data-tip', '形状类型');
+    sel.appendChild(makeOption('rect', '矩形'));
+    sel.appendChild(makeOption('ellipse', '椭圆'));
+    sel.appendChild(makeOption('triangle', '三角形'));
+    sel.appendChild(makeOption('diamond', '菱形'));
+    sel.appendChild(makeOption('line', '直线'));
+    sel.value = App.state.shapeKind;
+    return sel;
+  }
+
+  /* 按「设置 → 工具排序」的顺序重建长条工具栏 */
+  function buildToolbar() {
+    var host = $('tb-units');
+    if (!host) return;
+    host.innerHTML = '';
+    var cmds = App.commands.resolve(App.settings.get('toolbarOrder'));
+    var lastSection = null;
+    cmds.forEach(function (cmd) {
+      if (cmd.section !== lastSection) {
+        host.appendChild(makeDivider());
+        lastSection = cmd.section;
+      }
+      host.appendChild(makeUnit(cmd));
+    });
+  }
+
+  /* 重建后重新解析属性控件的引用 */
+  function resolvePropEls() {
+    el.penType = $('pen-type');
+    el.penColor = $('pen-color');
+    el.penWidth = $('pen-width');
+    el.penPalette = $('pen-palette');
+    el.shapeKind = $('shape-kind');
+  }
+
+  /* 公开的重建入口：排序变化后由设置面板调用 */
+  App.renderToolbar = function () {
+    buildToolbar();
+    resolvePropEls();
+    bindPropWidgets();
+    if (App.palette.prune) App.palette.prune();
+    if (el.penPalette) {
+      App.palette.build(el.penPalette, function (value) {
+        App.state.penColor = value;
+        if (el.penColor) el.penColor.value = value;
+        App.settings.set('penColor', value);
+      });
+      App.palette.select(App.state.penColor);
+    }
+    if (App.radialToolbar) App.radialToolbar.syncProps();
+    if (App.updateThemeIcon) App.updateThemeIcon();
+    updateHistoryUI();
+  };
+
+  /* 执行一个注册表里的命令（长条按钮与圆盘条目共用） */
+  App.runCommand = function (id) {
+    var cmd = App.commands.byId(id);
+    if (!cmd) return;
+    if (cmd.kind === 'tool') {
+      App.setTool(cmd.tool);
+      if (cmd.tool === 'image') App.pickImageAt();
+    } else {
+      handleAction(cmd.action);
+    }
+  };
+
   /* ---------- 工具与主题 ---------- */
 
   App.setTool = function (tool) {
@@ -1123,7 +1305,7 @@
     App.toast('已删除 ' + removed.length + ' 个页面');
   };
 
-  /* 导出所选页面为独立 JSON 文件 */
+  /* 导出所选页面为独立文件：先选择格式（JSON 草稿 / SVG 矢量图） */
   App.exportSelectedPages = function () {
     if (!pageSelection.length) {
       App.toast('请先选择要导出的页面');
@@ -1136,25 +1318,25 @@
 
     if (!pages.length) return;
 
-    pages.forEach(function (page, i) {
-      var single = {
-        version: App.model.SCHEMA_VERSION,
-        app: 'seewo-canvas-prototype',
-        exportedAt: new Date().toISOString(),
-        pages: [App.model.serialize(doc).pages.filter(function (p) {
-          return p.id === page.id;
-        })[0]]
-      };
-      /* 稍作延时，避免浏览器拦截连续下载 */
-      setTimeout(function () {
-        App.storage.downloadText(
-          '草稿-' + page.name + '-' + App.fileStamp() + '.json',
-          JSON.stringify(single, null, 2),
-          'application/json;charset=utf-8'
-        );
-      }, i * 150);
+    App.dialog.choose({
+      title: '导出所选页面',
+      message: '共 ' + pages.length + ' 个页面，每个页面会导出为独立文件。选择导出格式：',
+      width: '440px',
+      actions: [
+        { label: 'JSON 草稿', value: 'json', primary: true },
+        { label: 'SVG 矢量图', value: 'svg' }
+      ]
+    }).then(function (format) {
+      if (!format) return;
+      pages.forEach(function (page, i) {
+        /* 稍作延时，避免浏览器拦截连续下载 */
+        setTimeout(function () {
+          if (format === 'svg') App.exporter.exportSVGForPage(page);
+          else App.exporter.exportJSONForPage(page);
+        }, i * 150);
+      });
+      App.toast('正在导出 ' + pages.length + ' 个 ' + (format === 'svg' ? 'SVG' : 'JSON') + ' 文件');
     });
-    App.toast('正在导出 ' + pages.length + ' 个页面文件');
   };
 
   /* 调整页面顺序 */
@@ -1827,54 +2009,57 @@
 
   /* ---------- 工具条事件 ---------- */
 
-  function bindToolbar() {
-    var buttons = document.querySelectorAll('[data-action]');
-    Array.prototype.forEach.call(buttons, function (btn) {
-      btn.addEventListener('click', function () {
-        var action = btn.getAttribute('data-action');
-        handleAction(action);
+  /* 属性控件：工具栏会因排序而重建，这些控件随之重建，需要重新绑定 */
+  function bindPropWidgets() {
+    if (el.penType) {
+      el.penType.addEventListener('change', function () {
+        App.state.penType = el.penType.value;
+        App.settings.set('penType', el.penType.value);
+        if (App.radialToolbar) App.radialToolbar.syncProps();
       });
-    });
-
-    var toolButtons = document.querySelectorAll('[data-tool]');
-    Array.prototype.forEach.call(toolButtons, function (btn) {
-      btn.addEventListener('click', function () {
-        var tool = btn.getAttribute('data-tool');
-        App.setTool(tool);
-        if (tool === 'image') {
-          /* 从工具条插入时落在视口中心 */
-          App.pickImageAt();
-        }
-      });
-    });
-
-    el.penType.addEventListener('change', function () {
-      App.state.penType = el.penType.value;
-      App.settings.set('penType', el.penType.value);
-    });
-    el.penColor.addEventListener('input', function () {
-      App.state.penColor = el.penColor.value;
-      App.settings.set('penColor', el.penColor.value);
-      App.palette.select(el.penColor.value);
-    });
-    el.penWidth.addEventListener('input', function () {
-      App.state.penWidth = parseInt(el.penWidth.value, 10) || 4;
-      App.settings.set('penWidth', App.state.penWidth);
-    });
-    el.shapeKind.addEventListener('change', function () {
-      App.state.shapeKind = el.shapeKind.value;
-      App.settings.set('shapeKind', el.shapeKind.value);
-    });
-
-    /* 画笔预设调色板（3D 色片交互） */
-    if (el.penPalette) {
-      App.palette.build(el.penPalette, function (value) {
-        App.state.penColor = value;
-        el.penColor.value = value;
-        App.settings.set('penColor', value);
-      });
-      App.palette.select(App.state.penColor);
     }
+    if (el.penColor) {
+      el.penColor.addEventListener('input', function () {
+        App.state.penColor = el.penColor.value;
+        App.settings.set('penColor', el.penColor.value);
+        App.palette.select(el.penColor.value);
+        if (App.radialToolbar) App.radialToolbar.syncProps();
+      });
+    }
+    if (el.penWidth) {
+      el.penWidth.addEventListener('input', function () {
+        App.state.penWidth = parseInt(el.penWidth.value, 10) || 4;
+        App.settings.set('penWidth', App.state.penWidth);
+        if (App.radialToolbar) App.radialToolbar.syncProps();
+      });
+    }
+    if (el.shapeKind) {
+      el.shapeKind.addEventListener('change', function () {
+        App.state.shapeKind = el.shapeKind.value;
+        App.settings.set('shapeKind', el.shapeKind.value);
+        if (App.radialToolbar) App.radialToolbar.syncProps();
+      });
+    }
+  }
+
+  function bindToolbar() {
+    /* 事件委托：工具条会因排序而整体重建，绑定在元素上会失效 */
+    document.addEventListener('click', function (e) {
+      var chip = e.target && e.target.closest ? e.target.closest('[data-action], [data-tool]') : null;
+      if (!chip) return;
+      if (chip.hasAttribute('data-action')) {
+        handleAction(chip.getAttribute('data-action'));
+        return;
+      }
+      var tool = chip.getAttribute('data-tool');
+      App.setTool(tool);
+      if (tool === 'image') {
+        /* 从工具条插入时落在视口中心 */
+        App.pickImageAt();
+      }
+    });
+
+    /* 属性控件在 App.renderToolbar() 中随工具条重建时绑定 */
 
     el.zoomInput.addEventListener('change', function () {
       var v = parseFloat(el.zoomInput.value);
@@ -2241,11 +2426,6 @@
     el.imageInput = $('image-input');
     el.pageBatch = $('page-batch');
     el.pageBatchCount = $('page-batch-count');
-    el.penType = $('pen-type');
-    el.penColor = $('pen-color');
-    el.penWidth = $('pen-width');
-    el.penPalette = $('pen-palette');
-    el.shapeKind = $('shape-kind');
     el.minimap = $('minimap');
     el.radialToolbar = $('radial-toolbar');
 
@@ -2268,6 +2448,11 @@
 
     /* 设置：应用已保存的偏好（主题 / 工具栏样式 / 面板收起等） */
     App.settings.applyAll();
+    /* 恢复画笔与形状偏好（在生成工具条之前，控件要按这些值初始化） */
+    App.state.penType = App.settings.get('penType');
+    App.state.penColor = App.settings.get('penColor');
+    App.state.penWidth = App.settings.get('penWidth');
+    App.state.shapeKind = App.settings.get('shapeKind');
     App.setToolbarStyle(App.settings.get('toolbarStyle'));
     App.radialToolbar.init();
 
@@ -2299,6 +2484,7 @@
       renderPageStrip();
     };
 
+    App.renderToolbar();
     bindToolbar();
     bindGlobalEvents();
 

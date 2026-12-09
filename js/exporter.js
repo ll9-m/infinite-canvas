@@ -157,9 +157,8 @@
     return lines;
   }
 
-  exporter.exportSVG = function () {
-    var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
-    if (!page) return;
+  /* 生成指定页面的 SVG 文本 */
+  function buildSVG(page) {
     var box = padBox(pageContentBox(page), 32);
 
     var parts = [];
@@ -262,9 +261,20 @@
     });
 
     parts.push('</svg>');
-    var svg = parts.join('\n');
-    App.storage.downloadText('画布-' + page.name + '-' + App.fileStamp() + '.svg', svg, 'image/svg+xml;charset=utf-8');
+    return parts.join('\n');
+  }
+
+  exporter.exportSVG = function () {
+    var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
+    if (!page) return;
+    exporter.exportSVGForPage(page);
     App.toast('已导出 SVG');
+  };
+
+  /* 导出指定页面为 SVG 文件（页面多选批量导出用） */
+  exporter.exportSVGForPage = function (page) {
+    if (!page) return;
+    App.storage.downloadText('画布-' + page.name + '-' + App.fileStamp() + '.svg', buildSVG(page), 'image/svg+xml;charset=utf-8');
   };
 
   /* ---------- JSON ---------- */
@@ -275,5 +285,24 @@
     var json = JSON.stringify(data, null, 2);
     App.storage.downloadText('草稿-' + App.fileStamp() + '.json', json, 'application/json;charset=utf-8');
     App.toast('已导出草稿 JSON');
+  };
+
+  /* 导出指定页面为单页 JSON 草稿（页面多选批量导出用） */
+  exporter.exportJSONForPage = function (page) {
+    if (!page) return;
+    var doc = App.state.doc;
+    var single = {
+      version: App.model.SCHEMA_VERSION,
+      app: 'seewo-canvas-prototype',
+      exportedAt: new Date().toISOString(),
+      pages: App.model.serialize(doc).pages.filter(function (p) {
+        return p.id === page.id;
+      })
+    };
+    App.storage.downloadText(
+      '草稿-' + page.name + '-' + App.fileStamp() + '.json',
+      JSON.stringify(single, null, 2),
+      'application/json;charset=utf-8'
+    );
   };
 })(window);

@@ -121,10 +121,20 @@ html[data-toolbar="disc"] #app {
 /* 画笔组 / 形状组 / 图片组：视觉上归为一体 */
 .tb-group-pen,
 .tb-group-shape,
-.tb-group-image {
+.tb-group-image,
+.tb-unit[data-section="pen"],
+.tb-unit[data-section="shape"] {
   gap: var(--space-1);
   padding: 2px;
   border-radius: var(--radius-md);
+}
+
+/* 工具条目容器：按「设置 → 工具排序」的顺序由 JS 重排 */
+.tb-units {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
 }
 
 /* ===== 工作区 ===== */

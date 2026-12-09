@@ -15,7 +15,12 @@
     toolbarStyle: 'bar',    /* bar（长条）| disc（圆盘） */
     autoSave: true,         /* 自动保存 */
     undoLimit: 200,         /* 撤销步数上限 */
-    panelCollapsed: false   /* 页面列表是否收起（供初始态恢复） */
+    panelCollapsed: false,  /* 页面列表是否收起（供初始态恢复） */
+    penType: 'hard',        /* 笔型 */
+    penColor: '#7C3AED',    /* 画笔颜色 */
+    penWidth: 4,            /* 画笔粗细 */
+    shapeKind: 'rect',      /* 形状类型 */
+    toolbarOrder: null      /* 工具排序（null = 默认顺序） */
   };
 
   var values = null;
@@ -281,7 +286,7 @@
     frag.appendChild(item('toolbar', '工具栏样式', toolbarLabel(settings.get('toolbarStyle')), function (body) {
       body.appendChild(radioGroup('设置-工具栏', [
         { value: 'bar', label: '长条工具栏', hint: '顶部横排的 3D 色片工具条' },
-        { value: 'disc', label: '圆盘工具栏', hint: '左下角圆形按钮，悬停或按 Tab 扇形展开' }
+        { value: 'disc', label: '圆盘工具栏', hint: '在鼠标处展开的环形菜单，滚轮切换目录' }
       ], settings.get('toolbarStyle'), function (v) {
         settings.set('toolbarStyle', v);
         settings.applyToolbarStyle();
@@ -386,8 +391,133 @@
     return frag;
   }
 
+  /* ---------- 工具排序 ---------- */
+
+  /* 当前生效的顺序（未设置时用默认顺序） */
+  function currentOrder() {
+    var saved = settings.get('toolbarOrder');
+    if (!saved || !saved.length) return App.commands.defaultOrder();
+    return App.commands.resolve(saved).map(function (c) {
+      return c.id;
+    });
+  }
+
+  /* 移动某个命令的位置，并同步长条工具栏与圆盘工具栏 */
+  function moveCommand(id, delta) {
+    var order = currentOrder();
+    var i = order.indexOf(id);
+    if (i < 0) return false;
+    var j = i + delta;
+    if (j < 0 || j >= order.length) return false;
+    order.splice(j, 0, order.splice(i, 1)[0]);
+    settings.set('toolbarOrder', order);
+    if (App.renderToolbar) App.renderToolbar();
+    if (App.radialToolbar) App.radialToolbar.rebuild();
+    return true;
+  }
+  settings.moveCommand = moveCommand;
+
+  function resetOrder() {
+    settings.set('toolbarOrder', App.commands.defaultOrder());
+    if (App.renderToolbar) App.renderToolbar();
+    if (App.radialToolbar) App.radialToolbar.rebuild();
+  }
+
+  /* 排序列表：每行一个命令，可上移 / 下移 */
+  function buildOrderList() {
+    var wrap = document.createElement('div');
+    wrap.className = 'set-order-list';
+
+    function arrow(dir) {
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+        'stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"></path></svg>';
+    }
+
+    function render() {
+      wrap.innerHTML = '';
+      currentOrder().forEach(function (id) {
+        var cmd = App.commands.byId(id);
+        if (!cmd) return;
+
+        var row = document.createElement('div');
+        row.className = 'set-order-row';
+        row.setAttribute('data-cmd', cmd.id);
+
+        var icon = document.createElement('span');
+        icon.className = 'set-order-icon';
+        if (cmd.color) icon.style.setProperty('--color', cmd.color);
+        icon.innerHTML = App.commands.svg(cmd, 16);
+
+        var label = document.createElement('span');
+        label.className = 'set-order-label';
+        label.textContent = cmd.label;
+
+        var up = document.createElement('button');
+        up.type = 'button';
+        up.className = 'set-order-move';
+        up.setAttribute('aria-label', '上移 ' + cmd.label);
+        up.title = '上移';
+        up.innerHTML = arrow(-1);
+        up.addEventListener('click', function () {
+          if (moveCommand(cmd.id, -1)) render();
+        });
+
+        var down = document.createElement('button');
+        down.type = 'button';
+        down.className = 'set-order-move';
+        down.setAttribute('aria-label', '下移 ' + cmd.label);
+        down.title = '下移';
+        down.innerHTML = arrow(1).replace('M6 15l6-6 6 6', 'M6 9l6 6 6-6');
+        down.addEventListener('click', function () {
+          if (moveCommand(cmd.id, 1)) render();
+        });
+
+        row.appendChild(icon);
+        row.appendChild(label);
+        row.appendChild(up);
+        row.appendChild(down);
+        wrap.appendChild(row);
+      });
+    }
+
+    render();
+    return wrap;
+  }
+
+  function buildOrder() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('order', '工具排序', currentOrder().length + ' 个', function (body) {
+      body.appendChild(buildOrderList());
+
+      var reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'tb-btn tb-btn-text set-order-reset';
+      reset.textContent = '恢复默认顺序';
+      reset.addEventListener('click', function () {
+        resetOrder();
+        var list = body.querySelector('.set-order-list');
+        if (list) {
+          var fresh = buildOrderList();
+          body.replaceChild(fresh, list);
+        }
+        setItemValue('order', currentOrder().length + ' 个');
+        App.toast('已恢复默认工具顺序');
+      });
+      body.appendChild(reset);
+
+      var tip = document.createElement('p');
+      tip.className = 'set-hint';
+      tip.textContent = '顺序同时作用于长条工具栏与圆盘工具栏：圆盘按顺序分页，滚轮可切换页面，把常用工具放到前面即可让它们出现在第一页。';
+      body.appendChild(tip);
+    }));
+
+    return frag;
+  }
+
   var BUILDERS = {
     appearance: buildAppearance,
+    order: buildOrder,
     about: buildAbout
   };
 
@@ -402,6 +532,7 @@
     content.setAttribute('aria-label', '设置项');
 
     content.appendChild(buildAppearance());
+    content.appendChild(buildOrder());
     content.appendChild(buildAbout());
 
     wrap.appendChild(content);
@@ -419,6 +550,9 @@
           onClick: function () {
             settings.reset();
             settings.applyAll();
+            /* 工具顺序等偏好改变后，重建两种工具栏 */
+            if (App.renderToolbar) App.renderToolbar();
+            if (App.radialToolbar) App.radialToolbar.rebuild();
             App.toast('已恢复默认设置');
           }
         },

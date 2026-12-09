@@ -1,14 +1,14 @@
-/* radial-toolbar.js — 圆盘工具栏（径向菜单）
-   在当前鼠标坐标处展开，工具按 360° 环形排布，
-   移动鼠标方向即可高亮对应工具，点击 / 释放即选中。
+/* radial-toolbar.js — 圆盘工具栏（分页径向菜单）
 
    交互要点：
    1. 菜单原点 = 唤起时的鼠标位置（并夹紧到画布内，保证整圈可见）。
-   2. 展开后不再因指针掠过按钮间隙而自动收起 —— 间隙没有元素
-      触发 cancelClose，定时器会误触发「一碰就隐藏」。
-      仅在显式动作（Esc、点击遮罩、选中工具）时关闭。
-   3. 高亮判定依据方位角与半径，无需精确悬停。
-   4. 键盘：Tab 唤起，Tab 在工具间移动，Esc 关闭并把焦点交还画布。
+   2. 工具按 360° 环形排布，每页最多 PAGE_SIZE 个；
+      **鼠标滚轮切换目录（页）**，页数随「设置 → 工具排序」变化。
+   3. 移动鼠标方向即高亮对应工具（方位角 + 半径判定），点击 / 松开即选中。
+   4. 圆盘中心显示属性选项：画笔（笔型 / 颜色 / 粗细）、形状（形状类型），
+      与长条工具栏共用同一份状态。
+   5. 展开后不再因指针掠过按钮间隙而自动收起 —— 间隙没有元素，
+      触发 cancelClose 会误触发「一碰就隐藏」。仅在显式动作时关闭。
 */
 (function (global) {
   'use strict';
@@ -18,8 +18,14 @@
 
   var root = null;        /* 覆盖整块画布的层 */
   var scrim = null;       /* 灰色遮罩 */
-  var panel = null;       /* 扇形容器（定位在菜单原点） */
+  var panel = null;       /* 环形容器（定位在菜单原点） */
+  var hub = null;         /* 中心属性面板 */
+  var hubTitle = null;
+  var hubBody = null;
+  var hubPages = null;
   var launcher = null;    /* 左下角的圆形启动按钮 */
+  var built = false;
+
   var open = false;
   var dragMode = false;   /* 是否处于按住拖动选中状态 */
   var dragMoved = false;
@@ -27,36 +33,23 @@
   var dragStartX = 0;
   var dragStartY = 0;
   var hoverItem = null;   /* 当前高亮的工具 */
-  var suppressClick = false;
+  var suppressClick = false; /* 拖动释放后抑制随后的 click */
 
   var originX = 0;        /* 菜单原点（相对画布） */
   var originY = 0;
   var lastPointer = null; /* 最近一次鼠标位置（client 坐标） */
 
-  var RADIUS = 150;       /* 工具中心到原点的距离（屏幕像素） */
-  var INNER_R = 30;       /* 判定为「指向某工具」的最小半径 */
-  var OUTER_R = 230;      /* 判定为「指向某工具」的最大半径 */
+  var page = 0;           /* 当前目录（页） */
+  var pages = [];         /* 每个目录里的命令 */
+  var hubCtxId = null;    /* 中心面板当前展示的命令 */
+
+  var PAGE_SIZE = 8;      /* 每个目录的工具数 */
+  var RADIUS = 190;       /* 工具中心到原点的距离（屏幕像素） */
+  var ITEM = 54;          /* 工具按钮尺寸 */
+  var ICON = 28;          /* 工具图标尺寸 */
+  var INNER_R = 100;      /* 判定为「指向某工具」的最小半径 */
+  var OUTER_R = 280;      /* 判定为「指向某工具」的最大半径 */
   var EDGE_PAD = 14;      /* 原点距画布边缘的最小距离 */
-
-  var TOOLS = [
-    { id: 'select', label: '选择', icon: '<path d="M5 3l14 8-6 1.6-2.4 5.6z"></path>' },
-    { id: 'pen', label: '画笔', icon: '<path d="M4 20l4-1 10-10a2.1 2.1 0 0 0-3-3L5 16z"></path><path d="M13.5 6.5l4 4"></path>' },
-    { id: 'text', label: '文本', icon: '<path d="M5 6V4h14v2M12 4v16M9 20h6"></path>' },
-    { id: 'shape', label: '形状', icon: '<rect x="4" y="5" width="16" height="14" rx="2"></rect>' },
-    { id: 'note', label: '便签', icon: '<path d="M4 4h16v11l-5 5H4z"></path><path d="M20 15h-5v5"></path>' },
-    { id: 'connector', label: '连线', icon: '<path d="M4 20L20 4"></path><path d="M20 4h-7M20 4v7"></path>' },
-    { id: 'image', label: '图片', icon: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="8.5" cy="10" r="1.6"></circle><path d="M21 16l-5-5-4.5 4.5L9 13l-6 6"></path>' },
-    { id: 'mindNode', label: '思维导图', icon: '<path d="M6 3v18"></path><path d="M6 8h5M6 16h5"></path><rect x="11" y="4" width="9" height="7" rx="1.5"></rect><rect x="11" y="13" width="9" height="7" rx="1.5"></rect>' },
-    { id: 'undo', label: '撤销', icon: '<path d="M9 15L4 10l5-5"></path><path d="M4 10h11a4.5 4.5 0 0 1 0 9h-3"></path>' },
-    { id: 'redo', label: '重做', icon: '<path d="M15 15l5-5-5-5"></path><path d="M20 10H9a4.5 4.5 0 0 0 0 9h3"></path>' },
-    { id: 'settings', label: '设置', icon: '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>' }
-  ];
-
-  function svg(inner, size) {
-    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-      'stroke-linecap="round" stroke-linejoin="round" width="' + (size || 20) + '" height="' + (size || 20) + '">' +
-      inner + '</svg>';
-  }
 
   /* ---------- 几何判定 ---------- */
 
@@ -70,10 +63,11 @@
     var r = stageRect();
     var ox = clientX - r.left;
     var oy = clientY - r.top;
-    var maxX = Math.max(EDGE_PAD + RADIUS, r.width - EDGE_PAD - RADIUS);
-    var maxY = Math.max(EDGE_PAD + RADIUS, r.height - EDGE_PAD - RADIUS);
-    ox = Math.max(EDGE_PAD + RADIUS, Math.min(maxX, ox));
-    oy = Math.max(EDGE_PAD + RADIUS, Math.min(maxY, oy));
+    var need = EDGE_PAD + RADIUS + ITEM / 2;
+    var maxX = Math.max(need, r.width - need);
+    var maxY = Math.max(need, r.height - need);
+    ox = Math.max(need, Math.min(maxX, ox));
+    oy = Math.max(need, Math.min(maxY, oy));
     return { x: ox, y: oy };
   }
 
@@ -88,10 +82,12 @@
     var phi = Math.atan2(dx, -dy) * 180 / Math.PI;
     if (phi < 0) phi += 360;
 
-    var n = TOOLS.length;
+    var items = panel.querySelectorAll('.radial-item');
+    if (!items.length) return null;
+    var n = items.length;
     var sector = 360 / n;
     var idx = Math.floor((phi + sector / 2) / sector) % n;
-    return panel.querySelectorAll('.radial-item')[idx] || null;
+    return items[idx] || null;
   }
 
   function setHover(item) {
@@ -99,12 +95,269 @@
     if (hoverItem) hoverItem.classList.remove('is-highlight');
     hoverItem = item;
     if (hoverItem) hoverItem.classList.add('is-highlight');
+    syncProps();
+  }
+
+  /* ---------- 分页 ---------- */
+
+  /* 依据当前排序把命令切成若干目录 */
+  function computePages() {
+    var order = App.settings.get('toolbarOrder');
+    var cmds = App.commands.resolve(order);
+    var out = [];
+    for (var i = 0; i < cmds.length; i += PAGE_SIZE) {
+      out.push(cmds.slice(i, i + PAGE_SIZE));
+    }
+    return out.length ? out : [cmds];
+  }
+
+  function pageCount() {
+    return pages.length;
+  }
+
+  /* 渲染当前目录的环形条目 */
+  function layoutItems() {
+    if (!panel) return;
+    Array.prototype.forEach.call(panel.querySelectorAll('.radial-item'), function (el) {
+      el.remove();
+    });
+    hoverItem = null;
+    var list = pages[page] || [];
+    var n = list.length;
+    list.forEach(function (cmd, i) {
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'radial-item';
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('aria-label', cmd.label);
+      item.title = cmd.label;
+      item.setAttribute('data-radial-cmd', cmd.id);
+
+      /* 环形排布：第一个在正上方，其余顺时针均分 360° */
+      var angle = -90 + (360 / n) * i;
+      item.style.setProperty('--radial-angle', angle + 'deg');
+      item.style.setProperty('--radial-radius', RADIUS + 'px');
+      item.style.transitionDelay = (i * 18) + 'ms';
+      item.innerHTML = App.commands.svg(cmd, ICON);
+
+      var tip = document.createElement('span');
+      tip.className = 'radial-tip';
+      tip.textContent = cmd.label;
+      item.appendChild(tip);
+
+      item.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (suppressClick) {
+          suppressClick = false;
+          return;
+        }
+        radial.activate(cmd.id);
+      });
+
+      item.addEventListener('focus', function () {
+        radial.show();
+      });
+
+      /* 条目排在中心面板之前，键盘 Tab 顺序即为「工具 → 属性面板」 */
+      if (hub && hub.parentNode === panel) panel.insertBefore(item, hub);
+      else panel.appendChild(item);
+    });
+    radial.syncActive();
+  }
+
+  function setPage(next) {
+    if (!pages.length) return;
+    var p = ((next % pages.length) + pages.length) % pages.length;
+    if (p === page && panel.querySelector('.radial-item')) return;
+    page = p;
+    layoutItems();
+    updatePageDots();
+    syncProps();
+  }
+
+  /* 目录指示器：圆点 + 页码 */
+  function updatePageDots() {
+    if (!hubPages) return;
+    hubPages.innerHTML = '';
+    for (var i = 0; i < pages.length; i++) {
+      var dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'radial-page-dot' + (i === page ? ' is-current' : '');
+      dot.setAttribute('aria-label', '目录 ' + (i + 1));
+      dot.title = '目录 ' + (i + 1) + ' / ' + pages.length;
+      dot.setAttribute('data-page', String(i));
+      hubPages.appendChild(dot);
+    }
+    var count = document.createElement('span');
+    count.className = 'radial-page-count';
+    count.textContent = (page + 1) + ' / ' + pages.length;
+    hubPages.appendChild(count);
+  }
+
+  /* ---------- 中心属性面板 ---------- */
+
+  /* 当前该展示谁的属性：高亮的命令优先，其次是当前工具 */
+  function contextCommand() {
+    if (hoverItem) {
+      var c = App.commands.byId(hoverItem.getAttribute('data-radial-cmd'));
+      if (c && c.props) return c;
+    }
+    var active = App.commands.byId(App.state.activeTool);
+    if (active && active.props) return active;
+    return null;
+  }
+
+  function buildHubBody(cmd) {
+    if (!hubBody) return;
+    hubBody.innerHTML = '';
+    if (!cmd) {
+      var hint = document.createElement('p');
+      hint.className = 'radial-hub-hint';
+      hint.textContent = '移动鼠标选择工具 · 滚轮切换目录';
+      hubBody.appendChild(hint);
+      return;
+    }
+
+    if (cmd.props === 'pen') {
+      /* 笔型 */
+      var types = document.createElement('div');
+      types.className = 'radial-hub-row';
+      types.setAttribute('role', 'group');
+      types.setAttribute('aria-label', '笔型');
+      [['hard', '硬笔'], ['brush', '毛笔'], ['highlighter', '荧光笔']].forEach(function (o) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'radial-hub-pill';
+        b.setAttribute('data-pen-type', o[0]);
+        b.textContent = o[1];
+        b.addEventListener('click', function () {
+          applyPenType(o[0]);
+        });
+        types.appendChild(b);
+      });
+      hubBody.appendChild(types);
+
+      /* 颜色 */
+      var colors = document.createElement('div');
+      colors.className = 'radial-hub-row palette-items';
+      colors.id = 'radial-palette';
+      colors.setAttribute('role', 'group');
+      colors.setAttribute('aria-label', '画笔预设颜色');
+      hubBody.appendChild(colors);
+      App.palette.build(colors, function (value) {
+        applyPenColor(value);
+      });
+
+      /* 粗细 */
+      var width = document.createElement('div');
+      width.className = 'radial-hub-row';
+      var range = document.createElement('input');
+      range.type = 'range';
+      range.className = 'radial-hub-range';
+      range.min = '1';
+      range.max = '16';
+      range.step = '1';
+      range.value = String(App.state.penWidth);
+      range.setAttribute('aria-label', '画笔粗细');
+      range.addEventListener('input', function () {
+        applyPenWidth(parseInt(range.value, 10) || 4);
+      });
+      width.appendChild(range);
+      hubBody.appendChild(width);
+      return;
+    }
+
+    if (cmd.props === 'shape') {
+      var kinds = document.createElement('div');
+      kinds.className = 'radial-hub-row';
+      kinds.setAttribute('role', 'group');
+      kinds.setAttribute('aria-label', '形状类型');
+      [['rect', '矩形'], ['ellipse', '椭圆'], ['triangle', '三角'], ['diamond', '菱形'], ['line', '直线']].forEach(function (o) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'radial-hub-pill';
+        b.setAttribute('data-shape-kind', o[0]);
+        b.textContent = o[1];
+        b.addEventListener('click', function () {
+          applyShapeKind(o[0]);
+        });
+        kinds.appendChild(b);
+      });
+      hubBody.appendChild(kinds);
+      return;
+    }
+  }
+
+  /* 把当前状态同步到中心面板（不重建 DOM，避免焦点丢失） */
+  function updateHubValues() {
+    if (!hubBody) return;
+    Array.prototype.forEach.call(hubBody.querySelectorAll('[data-pen-type]'), function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-pen-type') === App.state.penType);
+      b.setAttribute('aria-pressed', b.getAttribute('data-pen-type') === App.state.penType ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(hubBody.querySelectorAll('[data-shape-kind]'), function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-shape-kind') === App.state.shapeKind);
+      b.setAttribute('aria-pressed', b.getAttribute('data-shape-kind') === App.state.shapeKind ? 'true' : 'false');
+    });
+    var range = hubBody.querySelector('.radial-hub-range');
+    if (range && document.activeElement !== range) range.value = String(App.state.penWidth);
+    App.palette.select(App.state.penColor);
+  }
+
+  function syncProps() {
+    if (!hub) return;
+    var cmd = contextCommand();
+    if ((cmd && cmd.id) !== hubCtxId) {
+      hubCtxId = cmd ? cmd.id : null;
+      buildHubBody(cmd);
+    }
+    var title = cmd ? cmd.label : (App.commands.byId(App.state.activeTool) || {}).label || '工具';
+    if (hubTitle) hubTitle.textContent = title;
+    updateHubValues();
+    updatePageDots();
+  }
+
+  /* ---------- 状态回写 ---------- */
+
+  function applyPenType(v) {
+    App.state.penType = v;
+    App.settings.set('penType', v);
+    var sel = document.getElementById('pen-type');
+    if (sel) sel.value = v;
+    updateHubValues();
+  }
+
+  function applyPenColor(v) {
+    App.state.penColor = v;
+    App.settings.set('penColor', v);
+    var input = document.getElementById('pen-color');
+    if (input) input.value = v;
+    App.palette.select(v);
+    updateHubValues();
+  }
+
+  function applyPenWidth(v) {
+    App.state.penWidth = v;
+    App.settings.set('penWidth', v);
+    var range = document.getElementById('pen-width');
+    if (range) range.value = String(v);
+    updateHubValues();
+  }
+
+  function applyShapeKind(v) {
+    App.state.shapeKind = v;
+    App.settings.set('shapeKind', v);
+    var sel = document.getElementById('shape-kind');
+    if (sel) sel.value = v;
+    updateHubValues();
   }
 
   /* ---------- 构建 ---------- */
 
   function build() {
-    if (root) return;
+    if (built) return;
+    built = true;
 
     root = document.getElementById('radial-toolbar');
     if (!root) {
@@ -126,57 +379,32 @@
     panel.className = 'radial-items';
     panel.setAttribute('role', 'menu');
     panel.setAttribute('aria-label', '圆盘工具栏');
+    root.appendChild(panel);
 
-    var n = TOOLS.length;
-
-    TOOLS.forEach(function (tool, i) {
-      var item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'radial-item';
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-label', tool.label);
-      item.title = tool.label;
-      item.dataset.radialTool = tool.id;
-
-      /* 环形排布：第一个在正上方，其余顺时针均分 360° */
-      var angle = -90 + (360 / n) * i;
-      item.style.setProperty('--radial-angle', angle + 'deg');
-      item.style.setProperty('--radial-radius', RADIUS + 'px');
-      item.innerHTML = svg(tool.icon, 20);
-
-      var tip = document.createElement('span');
-      tip.className = 'radial-tip';
-      tip.textContent = tool.label;
-      item.appendChild(tip);
-
-      item.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (suppressClick) {
-          suppressClick = false;
-          return;
-        }
-        radial.activate(tool.id);
-      });
-
-      item.addEventListener('focus', function () {
-        radial.show();
-      });
-
-      panel.appendChild(item);
-    });
+    /* 中心属性面板 */
+    hub = document.createElement('div');
+    hub.className = 'radial-hub';
+    hubTitle = document.createElement('div');
+    hubTitle.className = 'radial-hub-title';
+    hubBody = document.createElement('div');
+    hubBody.className = 'radial-hub-body';
+    hubPages = document.createElement('div');
+    hubPages.className = 'radial-hub-pages';
+    hub.appendChild(hubTitle);
+    hub.appendChild(hubBody);
+    hub.appendChild(hubPages);
+    panel.appendChild(hub);
 
     launcher = document.createElement('button');
     launcher.type = 'button';
     launcher.className = 'radial-center';
     launcher.setAttribute('aria-label', '圆盘工具栏');
     launcher.setAttribute('aria-expanded', 'false');
-    launcher.title = '圆盘工具栏（Tab 或右键唤起，按方向选择）';
-    launcher.innerHTML = svg(
+    launcher.title = '圆盘工具栏（Tab 或右键唤起，滚轮切换目录）';
+    launcher.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
       '<circle cx="12" cy="12" r="3.2"></circle>' +
-      '<path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"></path>',
-      22
-    );
+      '<path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"></path></svg>';
 
     /* 点击启动按钮 → 在鼠标处展开 */
     launcher.addEventListener('click', function (e) {
@@ -185,7 +413,6 @@
       radial.showAt(e.clientX, e.clientY);
     });
 
-    root.appendChild(panel);
     root.appendChild(launcher);
 
     /* 遮罩按下 → 记录起点，随后按下移动或释放时选中高亮项 */
@@ -196,9 +423,30 @@
       radial.beginDrag('scrim');
     });
 
+    /* 滚轮切换目录（菜单在鼠标处展开，光标通常就在中心面板上，
+       因此除滑杆外均视为翻页手势） */
+    root.addEventListener('wheel', function (e) {
+      if (!open) return;
+      if (e.target && e.target.classList && e.target.classList.contains('radial-hub-range')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+      setPage(page + (e.deltaY > 0 ? 1 : -1));
+    }, { passive: false });
+
+    /* 点击目录圆点切换页 */
+    hubPages.addEventListener('click', function (e) {
+      var dot = e.target.closest ? e.target.closest('[data-page]') : null;
+      if (!dot) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPage(parseInt(dot.getAttribute('data-page'), 10) || 0);
+    });
+
     document.addEventListener('pointermove', function (e) {
       if (!open) return;
       lastPointer = { x: e.clientX, y: e.clientY };
+      if (hub && hub.contains(e.target)) return; /* 指针在属性面板上：保持高亮 */
       if (dragMode && !dragMoved && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 8) {
         dragMoved = true;
       }
@@ -208,14 +456,17 @@
 
     document.addEventListener('pointerup', function (e) {
       if (!dragMode) return;
-      var hit = hoverItem || itemAtPoint(e.clientX, e.clientY);
+      /* 命中判定：优先取指针下的真实条目；只有「按住拖动」过才用方向高亮兜底，
+         这样在遮罩上单击即可关闭菜单，而朝某方向拖动仍能选中工具。 */
+      var el = e.target && e.target.closest ? e.target.closest('.radial-item') : null;
+      var hit = el || (dragMoved ? (hoverItem || itemAtPoint(e.clientX, e.clientY)) : null);
       var moved = dragMoved;
       var source = dragSource;
       dragMode = false;
       dragMoved = false;
       dragSource = '';
       if (hit) {
-        var id = hit.dataset.radialTool;
+        var id = hit.getAttribute('data-radial-cmd');
         setHover(null);
         suppressClick = true;
         global.setTimeout(function () {
@@ -296,6 +547,29 @@
     return open;
   };
 
+  radial.page = function () {
+    return page;
+  };
+
+  radial.pageCount = function () {
+    return pageCount();
+  };
+
+  /* 跳到指定目录（0 起） */
+  radial.goToPage = function (i) {
+    setPage(i);
+  };
+
+  /* 排序变化后重建目录 */
+  radial.rebuild = function () {
+    build();
+    pages = computePages();
+    if (page >= pages.length) page = 0;
+    layoutItems();
+    updatePageDots();
+    syncProps();
+  };
+
   /* 键盘：在当前鼠标位置展开并聚焦第一个工具 */
   radial.openAndFocus = function () {
     var p = lastPointer;
@@ -330,19 +604,9 @@
     }
   };
 
-  radial.activate = function (toolId) {
-    if (toolId === 'undo') App.undo();
-    else if (toolId === 'redo') App.redo();
-    else if (toolId === 'settings') {
-      App.settings.open();
-    } else if (toolId === 'image') {
-      App.setTool('image');
-      App.pickImageAt();
-    } else {
-      App.setTool(toolId);
-    }
-    radial.syncActive();
+  radial.activate = function (cmdId) {
     radial.close();
+    App.runCommand(cmdId);
   };
 
   /* 同步当前工具的高亮状态 */
@@ -350,16 +614,25 @@
     if (!panel) return;
     var current = App.state.activeTool;
     Array.prototype.forEach.call(panel.querySelectorAll('.radial-item'), function (item) {
-      var id = item.dataset.radialTool;
-      var isTool = id !== 'undo' && id !== 'redo' && id !== 'settings';
-      var active = isTool && id === current;
+      var cmd = App.commands.byId(item.getAttribute('data-radial-cmd'));
+      var isTool = cmd && cmd.kind === 'tool';
+      var active = isTool && cmd.tool === current;
       item.setAttribute('aria-checked', active ? 'true' : 'false');
       item.classList.toggle('is-active', active);
     });
   };
 
+  radial.syncProps = function () {
+    if (!built) return;
+    syncProps();
+  };
+
   radial.init = function () {
     build();
+    pages = computePages();
+    layoutItems();
+    updatePageDots();
+    syncProps();
     radial.syncActive();
   };
 

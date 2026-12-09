@@ -21,7 +21,7 @@
     { value: '#A78BFA', name: '淡紫' }
   ];
 
-  var container = null;
+  var containers = [];
 
   palette.COLORS = COLORS;
 
@@ -53,7 +53,7 @@
       host.appendChild(btn);
     });
 
-    container = host;
+    if (containers.indexOf(host) < 0) containers.push(host);
     return host;
   };
 
@@ -72,12 +72,22 @@
     input.click();
   };
 
+  /* 同步所有调色板容器（长条工具栏与圆盘中心各有一份） */
   palette.select = function (value) {
-    if (!container) return;
-    Array.prototype.forEach.call(container.querySelectorAll('.palette-chip'), function (chip) {
-      var on = chip.getAttribute('data-color') === value;
-      chip.setAttribute('aria-pressed', on ? 'true' : 'false');
-      chip.classList.toggle('is-active', on);
+    containers.forEach(function (container) {
+      if (!container || !container.parentNode) return;
+      Array.prototype.forEach.call(container.querySelectorAll('.palette-chip'), function (chip) {
+        var on = chip.getAttribute('data-color') === value;
+        chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+        chip.classList.toggle('is-active', on);
+      });
+    });
+  };
+
+  /* 容器被重建后清掉失效引用 */
+  palette.prune = function () {
+    containers = containers.filter(function (c) {
+      return c && c.parentNode;
     });
   };
 
