@@ -1,0 +1,119 @@
+/* layers.js — 图层顺序与等间距排列 */
+(function (global) {
+  'use strict';
+
+  var App = global.App || (global.App = {});
+
+  /* ---------- z 顺序 ---------- */
+
+  function reorder(mode) {
+    var page = App.currentPage();
+    if (!page) return;
+    var ids = App.state.selection.slice();
+    if (!ids.length) return;
+    var order = page.elements.map(function (e) {
+      return e.id;
+    });
+    var before = order.slice();
+
+    /* 选中的元素按 z 序从高到低排列，便于逐个交换 */
+    var selectedByZ = ids.filter(function (id) {
+      return order.indexOf(id) >= 0;
+    }).sort(function (a, b) {
+      return order.indexOf(a) - order.indexOf(b);
+    });
+
+    if (mode === 'front') {
+      var rest = order.filter(function (id) {
+        return ids.indexOf(id) === -1;
+      });
+      order = rest.concat(selectedByZ);
+    } else if (mode === 'back') {
+      var rest2 = order.filter(function (id) {
+        return ids.indexOf(id) === -1;
+      });
+      order = selectedByZ.concat(rest2);
+    } else if (mode === 'forward') {
+      /* 从最上层往下逐个与「上方未选中的元素」交换 */
+      for (var i = selectedByZ.length - 1; i >= 0; i--) {
+        var id = selectedByZ[i];
+        var idx = order.indexOf(id);
+        if (idx < 0 || idx >= order.length - 1) continue;
+        var nextId = order[idx + 1];
+        if (ids.indexOf(nextId) !== -1) continue;   /* 下一个也是选中的，整体上移 */
+        order.splice(idx, 1);
+        order.splice(idx + 1, 0, id);
+      }
+    } else if (mode === 'backward') {
+      /* 从最下层往上逐个与「下方未选中的元素」交换 */
+      for (var j = 0; j < selectedByZ.length; j++) {
+        var id2 = selectedByZ[j];
+        var idx2 = order.indexOf(id2);
+        if (idx2 <= 0) continue;
+        var prevId = order[idx2 - 1];
+        if (ids.indexOf(prevId) !== -1) continue;
+        order.splice(idx2, 1);
+        order.splice(idx2 - 1, 0, id2);
+      }
+    }
+
+    var after = order.slice();
+
+    App.history.execute({
+      label: '调整层级',
+      apply: function () {
+        applyOrder(page, after);
+      },
+      revert: function () {
+        applyOrder(page, before);
+      }
+    });
+    App.onDocumentChanged();
+  }
+
+  function applyOrder(page, order) {
+    var map = {};
+    page.elements.forEach(function (e) {
+      map[e.id] = e;
+    });
+    var next = [];
+    order.forEach(function (id) {
+      if (map[id]) {
+        next.push(map[id]);
+        delete map[id];
+      }
+    });
+    page.elements.forEach(function (e) {
+      if (map[e.id]) next.push(e);
+    });
+    page.elements = next;
+  }
+
+  App.reorder = reorder;
+
+  /* ---------- 等间距 ---------- */
+
+  App.distributeSelection = function (mode) {
+    var ids = App.state.selection.slice();
+    if (ids.length < 3) {
+      App.toast('至少选择 3 个对象才能等间距分布');
+      return;
+    }
+    var page = App.currentPage();
+    var snapshot = App.capturePositions(ids);
+    var origin = App.model.clone(snapshot);
+
+    App.history.execute({
+      label: '等间距分布',
+      apply: function () {
+        App.interaction.distribute(ids, mode);
+      },
+      revert: function () {
+        App.restorePositions(ids, origin);
+      }
+    });
+    App.onDocumentChanged();
+    App.toast('已按' + (mode === 'h' ? '水平' : mode === 'v' ? '垂直' : '网格') + '等间距排列');
+  };
+
+})(window);

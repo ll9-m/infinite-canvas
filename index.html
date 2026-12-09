@@ -114,6 +114,7 @@
     <span class="status-item" id="st-selection">未选中对象</span>
     <span class="status-item" id="st-coords">x 0 · y 0</span>
     <span class="status-item" id="st-zoom">缩放 100%</span>
+    <button type="button" class="status-btn" id="st-inspector" aria-pressed="false" title="属性面板（选中对象后可用）">属性</button>
     <span class="status-item status-right" id="st-save">已保存</span>
   </footer>
 </div>
@@ -124,6 +125,7 @@
 <input type="file" id="svg-input" accept="image/svg+xml,.svg" multiple hidden>
 <input type="file" id="image-input" accept="image/*" hidden>
 
+<script src="js/util.js"></script>
 <script src="js/model.js"></script>
 <script src="js/viewport.js"></script>
 <script src="js/history.js"></script>
@@ -142,6 +144,15 @@
 <script src="js/keyboard.js"></script>
 <script src="js/minimap.js"></script>
 <script src="js/exporter.js"></script>
+<script src="js/elements.js"></script>
+<script src="js/layers.js"></script>
+<script src="js/zoom.js"></script>
+<script src="js/files.js"></script>
+<script src="js/media.js"></script>
+<script src="js/pages.js"></script>
+<script src="js/inspector.js"></script>
+<script src="js/status.js"></script>
+<script src="js/toolbar.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

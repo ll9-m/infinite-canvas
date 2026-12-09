@@ -20,7 +20,11 @@
     penColor: '#7C3AED',    /* 画笔颜色 */
     penWidth: 4,            /* 画笔粗细 */
     shapeKind: 'rect',      /* 形状类型 */
-    toolbarOrder: null      /* 工具排序（null = 默认顺序） */
+    toolbarOrder: null,     /* 工具排序（null = 默认顺序） */
+    inspectorAutoOpen: true,/* 选中对象时是否自动展开属性面板 */
+    selectionBox: 'always', /* always | off：是否显示选中框与手柄 */
+    autoSelect: true,       /* 绘制完成后是否自动选中对象 */
+    autoSelectTools: null   /* 按工具的自动选中偏好（null = 全部自动） */
   };
 
   var values = null;
@@ -515,6 +519,103 @@
     return frag;
   }
 
+  /* ---------- 属性面板 / 选中显示 ---------- */
+
+  /* 参与「绘制后自动选中」的工具 */
+  var DRAW_TOOLS = [
+    { id: 'pen', label: '画笔' },
+    { id: 'shape', label: '形状' },
+    { id: 'text', label: '文本' },
+    { id: 'note', label: '便签' },
+    { id: 'connector', label: '连线' },
+    { id: 'image', label: '图片' },
+    { id: 'mindNode', label: '思维导图' }
+  ];
+
+  function buildInspectorPref() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('inspector', '属性面板', inspectorLabel(), function (body) {
+      body.appendChild(toggleRow('选中时自动展开', settings.get('inspectorAutoOpen'), function (v) {
+        settings.set('inspectorAutoOpen', v);
+        setItemValue('inspector', inspectorLabel());
+        if (App.onInspectorPrefChanged) App.onInspectorPrefChanged();
+      }, '关闭后不再自动弹出，可用状态栏右侧的「属性」按钮手动打开'));
+
+      var tip = document.createElement('p');
+      tip.className = 'set-hint';
+      tip.textContent = '属性面板显示选中对象的坐标、尺寸、层级与常用操作。关闭自动展开后画布更干净，需要时点状态栏的「属性」查看。';
+      body.appendChild(tip);
+    }));
+
+    return frag;
+  }
+
+  function inspectorLabel() {
+    return settings.get('inspectorAutoOpen') ? '自动展开' : '手动展开';
+  }
+
+  function buildSelectionPref() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('selection', '选中与显示', selectionLabel(), function (body) {
+      body.appendChild(toggleRow('绘制后自动选中对象', settings.get('autoSelect'), function (v) {
+        settings.set('autoSelect', v);
+        setItemValue('selection', selectionLabel());
+      }, '关闭后画完一笔不会自动出现选中框'));
+
+      body.appendChild(toggleRow('显示选中框与手柄', settings.get('selectionBox') !== 'off', function (v) {
+        settings.set('selectionBox', v ? 'always' : 'off');
+        if (App.render) App.render.request();
+      }, '关闭后隐藏选中对象的方框与缩放手柄（对象仍可操作）'));
+
+      /* 按工具细分 */
+      var sub = document.createElement('div');
+      sub.className = 'set-sub';
+      var subTitle = document.createElement('div');
+      subTitle.className = 'set-sub-title';
+      subTitle.textContent = '按工具自动选中';
+      sub.appendChild(subTitle);
+
+      var map = settings.get('autoSelectTools') || {};
+      DRAW_TOOLS.forEach(function (t) {
+        var wrap = document.createElement('label');
+        wrap.className = 'set-check';
+        var input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = map[t.id] !== false;
+        input.setAttribute('aria-label', t.label + ' 绘制后自动选中');
+        input.addEventListener('change', function () {
+          var next = Object.assign({}, settings.get('autoSelectTools') || {});
+          next[t.id] = input.checked;
+          settings.set('autoSelectTools', next);
+        });
+        var text = document.createElement('span');
+        text.textContent = t.label;
+        wrap.appendChild(input);
+        wrap.appendChild(text);
+        sub.appendChild(wrap);
+      });
+
+      var tip2 = document.createElement('p');
+      tip2.className = 'set-hint';
+      tip2.textContent = '在总开关打开的前提下，勾选的工具画完后会自动选中；取消勾选的工具保持画布干净。';
+      sub.appendChild(tip2);
+      body.appendChild(sub);
+    }));
+
+    return frag;
+  }
+
+  function selectionLabel() {
+    var on = settings.get('autoSelect');
+    var box = settings.get('selectionBox') !== 'off';
+    if (!on && !box) return '全部隐藏';
+    if (!on) return '不自动选中';
+    if (!box) return '不画选中框';
+    return '默认';
+  }
+
   var BUILDERS = {
     appearance: buildAppearance,
     order: buildOrder,
@@ -532,6 +633,8 @@
     content.setAttribute('aria-label', '设置项');
 
     content.appendChild(buildAppearance());
+    content.appendChild(buildInspectorPref());
+    content.appendChild(buildSelectionPref());
     content.appendChild(buildOrder());
     content.appendChild(buildAbout());
 

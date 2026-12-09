@@ -299,6 +299,37 @@ html[data-toolbar="disc"] #app {
   margin-left: auto;
 }
 
+/* 状态栏按钮（属性面板开关） */
+.status-btn {
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-muted);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.status-btn:hover {
+  background: var(--color-card-hover);
+  color: var(--color-text);
+}
+
+.status-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.status-btn[aria-pressed="true"] {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+
 /* ===== 提示条 ===== */
 .toast {
   position: fixed;

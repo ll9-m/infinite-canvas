@@ -1012,6 +1012,35 @@ body.has-modal {
   margin-top: var(--space-3);
 }
 
+/* ---------- 设置中的子分组（按工具细分） ---------- */
+.set-sub {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.set-sub-title {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-2);
+}
+
+.set-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.set-check input {
+  accent-color: var(--color-primary);
+  width: 14px;
+  height: 14px;
+}
+
 .set-about-title {
   font-size: var(--text-lg);
   font-weight: 600;

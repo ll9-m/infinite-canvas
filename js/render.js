@@ -571,6 +571,10 @@
     var vp = App.viewport;
     var sel = state.selection;
 
+    /* 选中框与手柄可以整体隐藏（设置 → 选中与显示）。
+       即便不绘制，手柄坐标仍需计算，供命中测试与拖拽缩放使用。 */
+    var showBox = !App.settings || App.settings.get('selectionBox') !== 'off';
+
     if (sel && sel.length) {
       var page = App.model.currentPage(state.doc, state.currentPageId);
       var box = App.model.boundsOf(page, sel);
@@ -582,11 +586,6 @@
         var sw = Math.abs(p2.x - p1.x);
         var sh = Math.abs(p2.y - p1.y);
 
-        c.save();
-        c.strokeStyle = render.selectionColor();
-        c.lineWidth = 1.5;
-        c.strokeRect(sx + 0.5, sy + 0.5, sw, sh);
-
         /* 手柄：统一存世界坐标，供命中测试在任意缩放下正确换算。
            用 toWorld 做逆变换，保证与 hitHandle 中的 toScreen 精确互逆。 */
         var hs = 8;
@@ -595,14 +594,21 @@
           var w = vp.toWorld(h.x, h.y);
           return { id: h.id, x: w.x, y: w.y };
         });
-        c.fillStyle = '#FFFFFF';
-        c.strokeStyle = render.selectionColor();
-        c.lineWidth = 1.5;
-        handles.forEach(function (h) {
-          c.fillRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
-          c.strokeRect(h.x - hs / 2 + 0.5, h.y - hs / 2 + 0.5, hs, hs);
-        });
-        c.restore();
+
+        if (showBox) {
+          c.save();
+          c.strokeStyle = render.selectionColor();
+          c.lineWidth = 1.5;
+          c.strokeRect(sx + 0.5, sy + 0.5, sw, sh);
+          c.fillStyle = '#FFFFFF';
+          c.strokeStyle = render.selectionColor();
+          c.lineWidth = 1.5;
+          handles.forEach(function (h) {
+            c.fillRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
+            c.strokeRect(h.x - hs / 2 + 0.5, h.y - hs / 2 + 0.5, hs, hs);
+          });
+          c.restore();
+        }
       }
     } else {
       render.overlay.handles = null;
