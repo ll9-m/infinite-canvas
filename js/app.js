@@ -2259,6 +2259,7 @@
     App.tools.init(el.canvas);
     App.keyboard.init();
     App.minimap.init($('minimap-canvas'));
+    App.tooltip.init();
 
     /* 设置：应用已保存的偏好（主题 / 工具栏样式 / 面板收起等） */
     App.settings.applyAll();

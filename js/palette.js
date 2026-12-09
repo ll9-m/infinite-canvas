@@ -36,12 +36,8 @@
       btn.style.setProperty('--color', c.value);
       btn.setAttribute('data-color', c.value);
       btn.setAttribute('aria-label', '画笔颜色 ' + c.name);
+      btn.setAttribute('data-tip', c.name);
       btn.title = c.name;
-
-      var label = document.createElement('span');
-      label.className = 'palette-chip-label';
-      label.textContent = c.name;
-      btn.appendChild(label);
 
       btn.addEventListener('click', function () {
         palette.select(c.value);

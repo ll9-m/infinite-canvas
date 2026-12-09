@@ -75,10 +75,12 @@
   --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.55);
 
-  /* 3D 色片（调色板） */
+  /* 3D 色片（调色板 / 顶栏按钮） */
   --chip-edge: rgba(255, 255, 255, 0.9);
   --chip-tip-bg: #FEF3C7;
   --chip-tip-fg: #1C1917;
+  --chip-neutral: #57534E;
+  --chip-selected: #FFFFFF;
 
   color-scheme: dark;
 }
@@ -114,6 +116,8 @@ html[data-theme="light"] {
   --chip-edge: #1C1917;
   --chip-tip-bg: #FEF3C7;
   --chip-tip-fg: #1C1917;
+  --chip-neutral: #57534E;
+  --chip-selected: #1C1917;
 
   color-scheme: light;
 }
