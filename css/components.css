@@ -5,10 +5,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
-  min-width: 34px;
-  height: 34px;
-  padding: 0 var(--space-2);
+  gap: 2px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -23,8 +23,8 @@
 }
 
 .tb-btn svg {
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
   flex: 0 0 auto;
 }
 
@@ -81,8 +81,8 @@
 /* ===== 工具条内下拉与色板 ===== */
 .tb-select {
   height: 30px;
-  max-width: 88px;
-  padding: 0 var(--space-2);
+  max-width: 76px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
   background: var(--color-card);
@@ -98,8 +98,8 @@
 }
 
 .tb-color {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -123,7 +123,7 @@
 }
 
 .tb-range {
-  width: 72px;
+  width: 48px;
   accent-color: var(--color-primary);
   cursor: pointer;
 }
@@ -154,6 +154,61 @@
 .page-thumb[aria-selected="true"] {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+/* 多选模式下的勾选标记 */
+.page-thumb-check {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1.5px solid var(--color-border-strong);
+  background: var(--color-bg);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.page-panel.is-multi .page-thumb-check {
+  display: flex;
+}
+
+.page-thumb.is-checked .page-thumb-check {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+/* 拖拽排序状态 */
+.page-thumb.is-dragging {
+  opacity: 0.35;
+}
+
+.page-thumb.is-drop-target {
+  border-color: var(--color-accent);
+  box-shadow: 0 -2px 0 var(--color-accent);
+}
+
+.page-strip.is-dragging {
+  cursor: grabbing;
+}
+
+/* 拖拽时跟随指针的浮动缩略图 */
+.page-drag-ghost {
+  position: fixed;
+  z-index: 999;
+  pointer-events: none;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-primary);
+  background: var(--color-card);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-1);
+  opacity: 0.9;
+  transform: translate(-50%, -50%);
 }
 
 .page-thumb.dragging {

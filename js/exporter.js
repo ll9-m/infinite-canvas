@@ -231,8 +231,9 @@
         }
         case 'note': {
           var nfs = el.fontSize || 16;
+          /* data-sewo="note" 标记便签：导入时可还原为便签而非普通矩形 */
           parts.push('<rect x="' + r(el.x) + '" y="' + r(el.y) + '" width="' + r(el.w) + '" height="' + r(el.h) +
-            '" rx="6" fill="' + svgEscapeText(el.bg || '#F5D76E') + '" />');
+            '" rx="6" fill="' + svgEscapeText(el.bg || '#F5D76E') + '" data-sewo="note" />');
           var nlines = wrapSvgText(el.text || '', el.w - 20, nfs);
           var nlh = nfs * 1.45;
           var nblock = nlines.length * nlh;

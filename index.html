@@ -29,11 +29,16 @@
       <button type="button" class="tb-btn" data-action="new-doc" aria-label="新建草稿" title="新建草稿">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path><path d="M12 12v6M9 15h6"></path></svg>
       </button>
-      <button type="button" class="tb-btn" data-action="import-json" aria-label="导入草稿 JSON" title="导入草稿 JSON">
+      <!-- 导入：箭头向下进入托盘（内容流入应用） -->
+      <button type="button" class="tb-btn" data-action="import-json" aria-label="导入草稿 JSON，可多选文件" title="导入草稿 JSON（可多选）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+      </button>
+      <!-- 导出：箭头向上离开托盘（内容流出应用） -->
+      <button type="button" class="tb-btn" data-action="export-json" aria-label="导出草稿 JSON" title="导出草稿 JSON">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L8 8m4-4 4 4"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
       </button>
-      <button type="button" class="tb-btn" data-action="export-json" aria-label="导出草稿 JSON" title="导出草稿 JSON">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+      <button type="button" class="tb-btn" data-action="import-svg" aria-label="导入 SVG 矢量图，可多选文件" title="导入 SVG（可多选）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path><path d="M9 9.5a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z"></path></svg>
       </button>
       <button type="button" class="tb-btn" data-action="export-png" aria-label="导出当前页 PNG" title="导出当前页 PNG">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9.5" r="1.6"></circle><path d="M21 16l-5-5-4.5 4.5L9 13l-6 6"></path></svg>
@@ -41,15 +46,24 @@
       <button type="button" class="tb-btn" data-action="export-svg" aria-label="导出当前页 SVG" title="导出当前页 SVG">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"></path><path d="M14 3h7v7"></path><path d="M10 14l11-11"></path></svg>
       </button>
+      <button type="button" class="tb-btn tb-btn-danger" data-action="clear-page" aria-label="清空当前页" title="清空当前页">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v6M14 11v6"></path></svg>
+      </button>
     </div>
 
     <div class="tb-sep" role="separator"></div>
 
-    <div class="tb-group" role="group" aria-label="工具">
+    <!-- 选择工具 -->
+    <div class="tb-group" role="group" aria-label="选择工具">
       <button type="button" class="tb-btn tool-btn" data-tool="select" aria-pressed="true" aria-label="选择工具，快捷键 V" title="选择工具 (V)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6-2.4 5.6z"></path></svg>
       </button>
+    </div>
 
+    <div class="tb-div" role="separator" aria-hidden="true">|</div>
+
+    <!-- 画笔组：按钮 + 笔型 + 颜色 + 粗细 归在一起 -->
+    <div class="tb-group tb-group-pen" role="group" aria-label="画笔设置">
       <button type="button" class="tb-btn tool-btn" data-tool="pen" aria-pressed="false" aria-label="画笔工具，快捷键 P" title="画笔 (P)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 10-10a2.1 2.1 0 0 0-3-3L5 16z"></path><path d="M13.5 6.5l4 4"></path></svg>
       </button>
@@ -60,11 +74,21 @@
       </select>
       <input type="color" id="pen-color" class="tb-color" value="#7C3AED" aria-label="画笔颜色">
       <input type="range" id="pen-width" class="tb-range" min="1" max="16" step="1" value="4" aria-label="画笔粗细">
+    </div>
 
+    <div class="tb-div" role="separator" aria-hidden="true">|</div>
+
+    <!-- 文本 -->
+    <div class="tb-group" role="group" aria-label="文本工具">
       <button type="button" class="tb-btn tool-btn" data-tool="text" aria-pressed="false" aria-label="文本工具，快捷键 T" title="文本 (T)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"></path></svg>
       </button>
+    </div>
 
+    <div class="tb-div" role="separator" aria-hidden="true">|</div>
+
+    <!-- 形状组 -->
+    <div class="tb-group tb-group-shape" role="group" aria-label="形状工具">
       <button type="button" class="tb-btn tool-btn" data-tool="shape" aria-pressed="false" aria-label="形状工具，快捷键 S" title="形状 (S)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2"></rect></svg>
       </button>
@@ -75,19 +99,39 @@
         <option value="diamond">菱形</option>
         <option value="line">直线</option>
       </select>
+    </div>
 
+    <div class="tb-div" role="separator" aria-hidden="true">|</div>
+
+    <!-- 便签 -->
+    <div class="tb-group" role="group" aria-label="便签工具">
       <button type="button" class="tb-btn tool-btn" data-tool="note" aria-pressed="false" aria-label="便签工具，快捷键 N" title="便签 (N)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v11l-5 5H4z"></path><path d="M20 15h-5v5"></path></svg>
       </button>
+    </div>
 
+    <div class="tb-div" role="separator" aria-hidden="true">|</div>
+
+    <!-- 连线 -->
+    <div class="tb-group" role="group" aria-label="连线工具">
       <button type="button" class="tb-btn tool-btn" data-tool="connector" aria-pressed="false" aria-label="连线工具，快捷键 C" title="连线 (C)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L20 4"></path><path d="M20 4h-7M20 4v7"></path></svg>
       </button>
+    </div>
 
+    <div class="tb-div" role="separator" aria-hidden="true">|</div>
+
+    <!-- 图片 -->
+    <div class="tb-group tb-group-image" role="group" aria-label="图片工具">
       <button type="button" class="tb-btn tool-btn" data-tool="image" aria-pressed="false" aria-label="插入图片，快捷键 I" title="图片 (I)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="8.5" cy="10" r="1.6"></circle><path d="M21 16l-5-5-4.5 4.5L9 13l-6 6"></path></svg>
       </button>
+    </div>
 
+    <div class="tb-div" role="separator" aria-hidden="true">|</div>
+
+    <!-- 思维导图 -->
+    <div class="tb-group" role="group" aria-label="思维导图工具">
       <button type="button" class="tb-btn tool-btn" data-tool="mindNode" aria-pressed="false" aria-label="思维导图节点工具，快捷键 M" title="思维导图节点 (M)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18"></path><path d="M6 8h5M6 16h5"></path><rect x="11" y="4" width="9" height="7" rx="1.5"></rect><rect x="11" y="13" width="9" height="7" rx="1.5"></rect></svg>
       </button>
@@ -142,11 +186,31 @@
     <aside class="page-panel" aria-label="页面列表">
       <div class="panel-head">
         <h2 class="panel-title" id="page-panel-title">页面</h2>
-        <button type="button" class="tb-btn tb-btn-sm" data-action="add-page" aria-label="新建页面" title="新建页面">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>
+        <div class="panel-head-actions">
+          <button type="button" class="tb-btn tb-btn-sm" data-action="page-select-mode" aria-pressed="false" aria-label="多选页面" title="多选页面（长按缩略图也可进入）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
+          </button>
+          <button type="button" class="tb-btn tb-btn-sm" data-action="add-page" aria-label="新建页面" title="新建页面">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 多选批量操作条 -->
+      <div class="page-batch" id="page-batch" hidden role="group" aria-label="页面批量操作">
+        <span class="page-batch-count" id="page-batch-count">已选 0 页</span>
+        <button type="button" class="tb-btn tb-btn-sm" data-action="page-export-selected" aria-label="导出所选页面" title="导出所选页面">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L8 8m4-4 4 4"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+        </button>
+        <button type="button" class="tb-btn tb-btn-sm tb-btn-danger" data-action="page-delete-selected" aria-label="删除所选页面" title="删除所选页面">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v6M14 11v6"></path></svg>
+        </button>
+        <button type="button" class="tb-btn tb-btn-sm" data-action="page-clear-selection" aria-label="退出多选" title="退出多选">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
         </button>
       </div>
-      <div class="page-strip" id="page-strip" role="listbox" aria-labelledby="page-panel-title"></div>
+
+      <div class="page-strip" id="page-strip" role="listbox" aria-multiselectable="true" aria-labelledby="page-panel-title"></div>
     </aside>
 
     <!-- 画布区 -->
@@ -193,7 +257,8 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<input type="file" id="json-input" accept="application/json,.json" hidden>
+<input type="file" id="json-input" accept="application/json,.json" multiple hidden>
+<input type="file" id="svg-input" accept="image/svg+xml,.svg" multiple hidden>
 <input type="file" id="image-input" accept="image/*" hidden>
 
 <script src="js/model.js"></script>
@@ -202,6 +267,7 @@
 <script src="js/storage.js"></script>
 <script src="js/render.js"></script>
 <script src="js/dom-overlay.js"></script>
+<script src="js/svg-import.js"></script>
 <script src="js/interaction.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/keyboard.js"></script>

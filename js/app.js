@@ -26,6 +26,15 @@
   var clipboard = null;
   var inspectorSignature = '';   /* 属性面板当前渲染的选中集合签名 */
 
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   var el = {};   /* DOM 引用 */
   var toastTimer = null;
 
@@ -351,42 +360,204 @@
     App.editElement(note.id);
   };
 
-  App.createMindNodeAt = function (wx, wy) {
+  /* ---------- 思维导图：父子 / 兄弟关系 ---------- */
+
+  /* 计算某节点的子节点（按创建顺序） */
+  App.mindChildren = function (page, nodeId) {
+    if (!page) return [];
+    return page.elements.filter(function (e) {
+      return e.type === 'mindNode' && e.parentId === nodeId;
+    });
+  };
+
+  /* 计算某节点的父节点 */
+  App.mindParent = function (page, nodeId) {
+    if (!page) return null;
+    var node = App.model.findInPage(page, nodeId);
+    if (!node || !node.parentId) return null;
+    return App.model.findInPage(page, node.parentId);
+  };
+
+  /* 为父节点找到下一个可用位置（垂直排布兄弟节点） */
+  function nextChildSlot(page, parent) {
+    var children = App.mindChildren(page, parent.id);
+    if (!children.length) {
+      return { x: parent.x + parent.w + 60, y: parent.y };
+    }
+    /* 兄弟节点自上而下排列，最后一个之下继续 */
+    var last = children[children.length - 1];
+    return { x: parent.x + parent.w + 60, y: last.y + last.h + 24 };
+  }
+
+  /* 在指定父节点下创建子节点 */
+  App.createMindChild = function (parentId) {
+    var page = currentPage();
+    if (!page) return null;
+    var parent = App.model.findInPage(page, parentId);
+    if (!parent || parent.type !== 'mindNode') return null;
+
+    var slot = nextChildSlot(page, parent);
     var node = App.model.create('mindNode', {
-      x: wx - 85,
-      y: wy - 23,
+      x: slot.x,
+      y: slot.y,
       w: 170,
       h: 46,
-      text: '新节点'
+      text: '子节点',
+      parentId: parent.id,
+      level: (parent.level || 0) + 1
     });
-
-    /* 若当前选中了一个思维导图节点，则建立父子关系并自动连线 */
-    var page = currentPage();
-    var parent = null;
-    App.state.selection.forEach(function (id) {
-      var e = App.model.findInPage(page, id);
-      if (e && e.type === 'mindNode') parent = e;
-    });
-    if (parent) {
-      node.parentId = parent.id;
-      node.level = (parent.level || 0) + 1;
-      node.x = parent.x + parent.w + 60;
-      node.y = parent.y;
-    }
-
     App.addElement(node);
 
-    if (parent) {
-      var link = App.model.create('connector', {
-        fromId: parent.id,
-        toId: node.id,
-        style: 'arrow',
-        color: '#8B5CF6',
-        strokeWidth: 2
-      });
-      App.addElement(link);
-    }
+    var link = App.model.create('connector', {
+      fromId: parent.id,
+      toId: node.id,
+      style: 'arrow',
+      color: '#8B5CF6',
+      strokeWidth: 2
+    });
+    App.addElement(link);
     App.editElement(node.id);
+    return node;
+  };
+
+  /* 创建与指定节点同级的兄弟节点（共享父节点） */
+  App.createMindSibling = function (siblingId) {
+    var page = currentPage();
+    if (!page) return null;
+    var sibling = App.model.findInPage(page, siblingId);
+    if (!sibling || sibling.type !== 'mindNode') return null;
+
+    var parent = sibling.parentId ? App.model.findInPage(page, sibling.parentId) : null;
+
+    /* 无父节点时，兄弟节点排在根节点之后，纵向顺延 */
+    if (!parent) {
+      var roots = page.elements.filter(function (e) {
+        return e.type === 'mindNode' && !e.parentId;
+      });
+      var last = roots.length ? roots[roots.length - 1] : null;
+      var node = App.model.create('mindNode', {
+        x: last ? last.x : sibling.x,
+        y: last ? last.y + last.h + 24 : sibling.y + sibling.h + 24,
+        w: 170,
+        h: 46,
+        text: '同级节点',
+        parentId: null,
+        level: 0
+      });
+      App.addElement(node);
+      App.editElement(node.id);
+      return node;
+    }
+
+    var slot = nextChildSlot(page, parent);
+    var node = App.model.create('mindNode', {
+      x: slot.x,
+      y: slot.y,
+      w: 170,
+      h: 46,
+      text: '同级节点',
+      parentId: parent.id,
+      level: (parent.level || 0) + 1
+    });
+    App.addElement(node);
+
+    var link = App.model.create('connector', {
+      fromId: parent.id,
+      toId: node.id,
+      style: 'arrow',
+      color: '#8B5CF6',
+      strokeWidth: 2
+    });
+    App.addElement(link);
+    App.editElement(node.id);
+    return node;
+  };
+
+  /* 画布点击创建思维导图节点：
+     若点在已有节点上 → 建立父子关系（该节点成为父级）
+     若当前选中了节点 → 也建立父子关系
+     否则创建根节点 */
+  App.createMindNodeAt = function (wx, wy) {
+    var page = currentPage();
+    var parent = null;
+
+    /* 优先：命中已有节点则作为父级 */
+    var hit = App.interaction.hitTest(wx, wy);
+    if (hit && hit.type === 'mindNode') {
+      parent = hit;
+    }
+
+    /* 其次：当前选中的是思维导图节点 */
+    if (!parent) {
+      App.state.selection.forEach(function (id) {
+        var e = App.model.findInPage(page, id);
+        if (e && e.type === 'mindNode') parent = e;
+      });
+    }
+
+    if (parent) {
+      App.createMindChild(parent.id);
+      return;
+    }
+
+    /* 无父节点：创建根节点 */
+    var roots = page.elements.filter(function (e) {
+      return e.type === 'mindNode' && !e.parentId;
+    });
+    var lastRoot = roots.length ? roots[roots.length - 1] : null;
+    var node = App.model.create('mindNode', {
+      x: wx - 85,
+      y: lastRoot ? lastRoot.y + lastRoot.h + 24 : wy - 23,
+      w: 170,
+      h: 46,
+      text: '新节点',
+      parentId: null,
+      level: 0
+    });
+    App.addElement(node);
+    App.editElement(node.id);
+  };
+
+  /* 删除思维导图节点及其全部后代 */
+  App.deleteMindSubtree = function (nodeId) {
+    var page = currentPage();
+    if (!page) return 0;
+    var ids = [nodeId];
+    var guard = 0;
+    while (guard++ < 500) {
+      var grew = false;
+      page.elements.forEach(function (e) {
+        if (e.parentId && ids.indexOf(e.parentId) >= 0 && ids.indexOf(e.id) === -1) {
+          ids.push(e.id);
+          grew = true;
+        }
+      });
+      if (!grew) break;
+    }
+    var removed = [];
+    ids.forEach(function (id) {
+      var el = App.model.findInPage(page, id);
+      if (el) removed.push(el);
+    });
+    if (!removed.length) return 0;
+
+    App.history.execute({
+      label: '删除思维导图分支',
+      apply: function () {
+        page.elements = page.elements.filter(function (e) {
+          return ids.indexOf(e.id) === -1;
+        });
+      },
+      revert: function () {
+        removed.forEach(function (e) {
+          page.elements.push(e);
+        });
+      }
+    });
+    App.state.selection = [];
+    App.onDocumentChanged();
+    App.toast('已删除节点及其 ' + (removed.length - 1) + ' 个子节点');
+    return removed.length;
   };
 
   App.editElement = function (id) {
@@ -477,6 +648,37 @@
     App.interaction.select(page.elements.map(function (e) {
       return e.id;
     }), false);
+  };
+
+  /* ---------- 清空当前页 ---------- */
+
+  App.clearCurrentPage = function () {
+    var page = currentPage();
+    if (!page) return;
+    if (!page.elements.length) {
+      App.toast('当前页已是空白');
+      return;
+    }
+    var count = page.elements.length;
+    var removed = page.elements.slice();
+    var pageId = page.id;
+
+    App.history.execute({
+      label: '清空页面',
+      apply: function () {
+        var p = App.model.findPage(App.state.doc, pageId);
+        if (p) p.elements = [];
+      },
+      revert: function () {
+        var p = App.model.findPage(App.state.doc, pageId);
+        if (p) p.elements = removed.slice();
+      }
+    });
+
+    App.state.selection = [];
+    App.overlay.closeEditor();
+    App.onDocumentChanged();
+    App.toast('已清空当前页（' + count + ' 个对象）');
   };
 
   /* ---------- 撤销重做 ---------- */
@@ -806,6 +1008,227 @@
     ctx.restore();
   }
 
+  /* ---------- 页面列表：多选 + 长按拖拽排序 ---------- */
+
+  var pageSelection = [];        /* 多选模式下选中的页面 id */
+  var multiSelectMode = false;
+  var dragState = null;          /* 拖拽排序状态 */
+
+  App.pageSelection = function () {
+    return pageSelection.slice();
+  };
+
+  App.isMultiSelectMode = function () {
+    return multiSelectMode;
+  };
+
+  App.setMultiSelectMode = function (on) {
+    multiSelectMode = !!on;
+    if (!multiSelectMode) pageSelection = [];
+    var panel = document.querySelector('.page-panel');
+    if (panel) panel.classList.toggle('is-multi', multiSelectMode);
+    var btn = document.querySelector('[data-action="page-select-mode"]');
+    if (btn) btn.setAttribute('aria-pressed', multiSelectMode ? 'true' : 'false');
+    updatePageBatchBar();
+    renderPageStrip();
+  };
+
+  App.togglePageSelected = function (pageId, additive) {
+    var idx = pageSelection.indexOf(pageId);
+    if (idx >= 0) {
+      /* 已选中 → 取消选中 */
+      pageSelection.splice(idx, 1);
+    } else {
+      /* 未选中 → 加入。additive 为真时保留已有选中，
+         否则先清空（用于「只选这一个」的语义）。 */
+      if (!additive) pageSelection = [];
+      pageSelection.push(pageId);
+    }
+    updatePageBatchBar();
+    renderPageStrip();
+  };
+
+  function updatePageBatchBar() {
+    if (!el.pageBatch) return;
+    var n = pageSelection.length;
+    if (el.pageBatchCount) el.pageBatchCount.textContent = '已选 ' + n + ' 页';
+    el.pageBatch.hidden = !multiSelectMode || n === 0;
+  }
+
+  /* 删除所选页面 */
+  App.deleteSelectedPages = function () {
+    if (!pageSelection.length) {
+      App.toast('请先选择要删除的页面');
+      return;
+    }
+    var doc = App.state.doc;
+    var ids = pageSelection.slice();
+    var removed = ids.map(function (id) {
+      var i = doc.pages.findIndex(function (p) {
+        return p.id === id;
+      });
+      return i >= 0 ? { page: doc.pages[i], index: i } : null;
+    }).filter(Boolean).sort(function (a, b) {
+      return a.index - b.index;
+    });
+
+    if (!removed.length) return;
+    if (doc.pages.length - removed.length < 1) {
+      App.toast('至少保留一个页面', true);
+      return;
+    }
+
+    App.history.execute({
+      label: '删除 ' + removed.length + ' 个页面',
+      apply: function () {
+        doc.pages = doc.pages.filter(function (p) {
+          return ids.indexOf(p.id) === -1;
+        });
+        if (ids.indexOf(App.state.currentPageId) >= 0) {
+          App.state.currentPageId = doc.pages[0].id;
+        }
+      },
+      revert: function () {
+        removed.forEach(function (r) {
+          doc.pages.splice(Math.min(r.index, doc.pages.length), 0, r.page);
+        });
+      }
+    });
+
+    pageSelection = [];
+    updatePageBatchBar();
+    App.state.selection = [];
+    App.onDocumentChanged();
+    App.toast('已删除 ' + removed.length + ' 个页面');
+  };
+
+  /* 导出所选页面为独立 JSON 文件 */
+  App.exportSelectedPages = function () {
+    if (!pageSelection.length) {
+      App.toast('请先选择要导出的页面');
+      return;
+    }
+    var doc = App.state.doc;
+    var pages = pageSelection.map(function (id) {
+      return App.model.findPage(doc, id);
+    }).filter(Boolean);
+
+    if (!pages.length) return;
+
+    pages.forEach(function (page, i) {
+      var single = {
+        version: App.model.SCHEMA_VERSION,
+        app: 'seewo-canvas-prototype',
+        exportedAt: new Date().toISOString(),
+        pages: [App.model.serialize(doc).pages.filter(function (p) {
+          return p.id === page.id;
+        })[0]]
+      };
+      /* 稍作延时，避免浏览器拦截连续下载 */
+      setTimeout(function () {
+        App.storage.downloadText(
+          '草稿-' + page.name + '-' + App.fileStamp() + '.json',
+          JSON.stringify(single, null, 2),
+          'application/json;charset=utf-8'
+        );
+      }, i * 150);
+    });
+    App.toast('正在导出 ' + pages.length + ' 个页面文件');
+  };
+
+  /* 调整页面顺序 */
+  App.reorderPages = function (fromId, toIndex) {
+    var doc = App.state.doc;
+    var fromIndex = doc.pages.findIndex(function (p) {
+      return p.id === fromId;
+    });
+    if (fromIndex < 0) return;
+    var before = doc.pages.slice();
+    var moved = doc.pages.splice(fromIndex, 1)[0];
+    var target = Math.max(0, Math.min(doc.pages.length, toIndex));
+    doc.pages.splice(target, 0, moved);
+    var after = doc.pages.slice();
+
+    App.history.execute({
+      label: '调整页面顺序',
+      apply: function () {
+        doc.pages = after.slice();
+      },
+      revert: function () {
+        doc.pages = before.slice();
+      }
+    });
+    App.onDocumentChanged();
+  };
+
+  /* ---------- 拖拽排序实现 ---------- */
+
+  function beginPageDrag(pageId, startX, startY, thumbEl) {
+    dragState = { pageId: pageId, startX: startX, startY: startY, thumb: thumbEl, moved: false, ghost: null, targetIndex: -1 };
+    el.pageStrip.classList.add('is-dragging');
+    thumbEl.classList.add('is-dragging');
+  }
+
+  function updatePageDrag(x, y) {
+    if (!dragState) return;
+    var ghost = dragState.ghost;
+    if (!ghost) {
+      ghost = document.createElement('div');
+      ghost.className = 'page-drag-ghost';
+      var src = dragState.thumb;
+      ghost.style.width = src.offsetWidth + 'px';
+      ghost.style.height = src.offsetHeight + 'px';
+      var canvasEl = src.querySelector('canvas');
+      if (canvasEl) {
+        var clone = document.createElement('canvas');
+        clone.width = canvasEl.width;
+        clone.height = canvasEl.height;
+        try {
+          clone.getContext('2d').drawImage(canvasEl, 0, 0);
+        } catch (err) {
+          /* 忽略绘制异常 */
+        }
+        ghost.appendChild(clone);
+      }
+      document.body.appendChild(ghost);
+      dragState.ghost = ghost;
+    }
+    ghost.style.left = x + 'px';
+    ghost.style.top = y + 'px';
+
+    /* 找到插入位置 */
+    var thumbs = Array.prototype.slice.call(el.pageStrip.querySelectorAll('.page-thumb'));
+    var targetIndex = thumbs.length;
+    for (var i = 0; i < thumbs.length; i++) {
+      var r = thumbs[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) {
+        targetIndex = i;
+        break;
+      }
+    }
+    if (targetIndex !== dragState.targetIndex) {
+      dragState.targetIndex = targetIndex;
+      thumbs.forEach(function (t, i) {
+        t.classList.toggle('is-drop-target', i === targetIndex);
+      });
+    }
+  }
+
+  function endPageDrag() {
+    if (!dragState) return;
+    var state = dragState;
+    dragState = null;
+    el.pageStrip.classList.remove('is-dragging');
+    if (state.thumb) state.thumb.classList.remove('is-dragging');
+    if (state.ghost && state.ghost.parentNode) state.ghost.parentNode.removeChild(state.ghost);
+    Array.prototype.forEach.call(el.pageStrip.querySelectorAll('.page-thumb'), function (t) {
+      t.classList.remove('is-drop-target');
+    });
+    if (state.moved && state.targetIndex >= 0) {
+      App.reorderPages(state.pageId, state.targetIndex);
+    }
+  }
+
   function renderPageStrip() {
     if (!el.pageStrip) return;
     var doc = App.state.doc;
@@ -837,6 +1260,12 @@
         name.title = '双击重命名';
         thumb.appendChild(name);
 
+        var check = document.createElement('span');
+        check.className = 'page-thumb-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = '✓';
+        thumb.appendChild(check);
+
         var actions = document.createElement('div');
         actions.className = 'page-thumb-actions';
         var del = document.createElement('button');
@@ -851,13 +1280,96 @@
         actions.appendChild(del);
         thumb.appendChild(actions);
 
-        thumb.addEventListener('click', function () {
-          App.switchPage(page.id);
+        /* 点击：多选模式下切换选中，否则切换当前页 */
+        thumb.addEventListener('click', function (e) {
+          if (dragState && dragState.moved) return;
+          if (multiSelectMode) {
+            /* 多选模式下始终累加切换，便于逐个勾选 */
+            App.togglePageSelected(page.id, true);
+          } else {
+            App.switchPage(page.id);
+          }
         });
+
+        /* 长按拖拽排序：pointerdown 起计时，移动超过阈值即判定为拖拽。
+           move/up 监听挂在 document 上 —— 若只挂在缩略图上，
+           指针移出缩略图后 pointermove 将不再触发，拖拽会中断。 */
+        var pressTimer = null;
+        var downX = 0;
+        var downY = 0;
+
+        function onDocMove(e) {
+          if (pressTimer) {
+            var dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+            if (dist > 8) {
+              clearTimeout(pressTimer);
+              pressTimer = null;
+            }
+          }
+          if (dragState && dragState.pageId === page.id) {
+            dragState.moved = true;
+            updatePageDrag(e.clientX, e.clientY);
+            e.preventDefault();
+          }
+        }
+
+        function onDocUp(e) {
+          document.removeEventListener('pointermove', onDocMove);
+          document.removeEventListener('pointerup', onDocUp);
+          document.removeEventListener('pointercancel', onDocUp);
+          if (pressTimer) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+          }
+          if (dragState && dragState.pageId === page.id) {
+            e.preventDefault();
+            endPageDrag();
+          }
+        }
+
+        thumb.addEventListener('pointerdown', function (e) {
+          if (e.button !== 0) return;
+          downX = e.clientX;
+          downY = e.clientY;
+          document.addEventListener('pointermove', onDocMove);
+          document.addEventListener('pointerup', onDocUp);
+          document.addEventListener('pointercancel', onDocUp);
+          pressTimer = setTimeout(function () {
+            pressTimer = null;
+            beginPageDrag(page.id, downX, downY, thumb);
+            if (navigator.vibrate) navigator.vibrate(15);
+          }, 420);
+        });
+
+        function cancelPress() {
+          if (pressTimer) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+          }
+          document.removeEventListener('pointermove', onDocMove);
+          document.removeEventListener('pointerup', onDocUp);
+          document.removeEventListener('pointercancel', onDocUp);
+        }
+
+        thumb.addEventListener('pointercancel', function () {
+          cancelPress();
+          endPageDrag();
+        });
+
         thumb.addEventListener('keydown', function (e) {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            App.switchPage(page.id);
+            if (multiSelectMode) App.togglePageSelected(page.id, e.ctrlKey || e.metaKey);
+            else App.switchPage(page.id);
+          }
+          /* 键盘排序：Alt+上下移动当前页 */
+          if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+            var idx = doc.pages.findIndex(function (p) {
+              return p.id === page.id;
+            });
+            var to = e.key === 'ArrowUp' ? idx - 1 : idx + 1;
+            if (to >= 0 && to < doc.pages.length) App.reorderPages(page.id, to);
           }
         });
         name.addEventListener('dblclick', function (e) {
@@ -896,15 +1408,25 @@
     Array.prototype.forEach.call(thumbs, function (thumb, index) {
       var page = doc.pages[index];
       if (!page) return;
-      var selected = page.id === App.state.currentPageId;
-      thumb.setAttribute('aria-selected', selected ? 'true' : 'false');
+      var isCurrent = page.id === App.state.currentPageId;
+      var isChecked = pageSelection.indexOf(page.id) >= 0;
+      thumb.setAttribute('aria-selected', isChecked ? 'true' : 'false');
+      thumb.classList.toggle('is-checked', isChecked);
+      /* 多选模式下，当前页用另一种视觉标记（左侧竖条） */
+      thumb.style.boxShadow = isChecked
+        ? '0 0 0 1px var(--color-primary)'
+        : (isCurrent ? '0 0 0 1px var(--color-primary)' : '');
       var nameEl = thumb.querySelector('.page-thumb-name');
       if (nameEl && nameEl.contentEditable !== 'true' && nameEl.textContent !== page.name) {
         nameEl.textContent = page.name;
       }
+      var idxEl = thumb.querySelector('.page-thumb-index');
+      if (idxEl) idxEl.textContent = String(index + 1);
       var canvasEl = thumb.querySelector('canvas');
       if (canvasEl) renderThumb(canvasEl, page);
     });
+
+    updatePageBatchBar();
   }
 
   /* ---------- 属性面板 ---------- */
@@ -947,6 +1469,21 @@
     html += '<section class="insp-section"><h3 class="insp-title">选中对象</h3>';
     html += '<p class="insp-meta">' + (single ? App.overlay.describe(single) : ids.length + ' 个对象') + '</p>';
     html += '</section>';
+
+    /* 思维导图：父子 / 兄弟关系操作 */
+    if (single && single.type === 'mindNode') {
+      var parentNode = App.mindParent(page, single.id);
+      var childCount = App.mindChildren(page, single.id).length;
+      html += '<section class="insp-section"><h3 class="insp-title">思维导图关系</h3>';
+      html += '<p class="insp-meta">父级：' +
+        (parentNode ? escapeHtml(parentNode.text || '未命名') : '无（根节点）') +
+        ' · 子节点：' + childCount + ' 个</p>';
+      html += '<div class="insp-actions" style="margin-top:var(--space-2)">';
+      html += '<button type="button" class="insp-btn" data-insp="mind-child">添加子节点</button>';
+      html += '<button type="button" class="insp-btn" data-insp="mind-sibling">添加同级节点</button>';
+      html += '<button type="button" class="insp-btn is-danger" data-insp="mind-delete">删除本分支</button>';
+      html += '</div></section>';
+    }
 
     html += '<section class="insp-section"><h3 class="insp-title">位置与尺寸</h3>';
     html += '<div class="insp-row">';
@@ -1039,7 +1576,6 @@
     var yInput = $('insp-y');
     var wInput = $('insp-w');
     var hInput = $('insp-h');
-
     function applyGeometry() {
       var page = currentPage();
       var nx = parseFloat(xInput.value);
@@ -1155,6 +1691,9 @@
         else if (action === 'dist-grid') App.distributeSelection('grid');
         else if (action === 'delete') App.deleteSelection();
         else if (action === 'edit' && single) App.editElement(single.id);
+        else if (action === 'mind-child' && single) App.createMindChild(single.id);
+        else if (action === 'mind-sibling' && single) App.createMindSibling(single.id);
+        else if (action === 'mind-delete' && single) App.deleteMindSubtree(single.id);
       });
     });
   }
@@ -1308,9 +1847,25 @@
     });
 
     el.jsonInput.addEventListener('change', function () {
-      var file = el.jsonInput.files && el.jsonInput.files[0];
-      if (file) importJSONFile(file);
+      var files = el.jsonInput.files ? Array.prototype.slice.call(el.jsonInput.files) : [];
+      if (files.length) importJSONFiles(files);
       el.jsonInput.value = '';
+    });
+
+    el.svgInput.addEventListener('change', function () {
+      var files = el.svgInput.files ? Array.prototype.slice.call(el.svgInput.files) : [];
+      if (files.length) {
+        App.svgImport.importFiles(files, currentPage()).then(function (res) {
+          App.onDocumentChanged();
+          if (res.imported) {
+            App.toast('已导入 ' + res.imported + ' 个 SVG 文件');
+          }
+          if (res.errors.length) {
+            App.toast(res.errors[0], true);
+          }
+        });
+      }
+      el.svgInput.value = '';
     });
 
     el.imageInput.addEventListener('change', function () {
@@ -1328,6 +1883,9 @@
       case 'import-json':
         el.jsonInput.click();
         break;
+      case 'import-svg':
+        el.svgInput.click();
+        break;
       case 'export-json':
         App.exporter.exportJSON();
         break;
@@ -1336,6 +1894,21 @@
         break;
       case 'export-svg':
         App.exporter.exportSVG();
+        break;
+      case 'clear-page':
+        App.clearCurrentPage();
+        break;
+      case 'page-select-mode':
+        App.setMultiSelectMode(!App.isMultiSelectMode());
+        break;
+      case 'page-delete-selected':
+        App.deleteSelectedPages();
+        break;
+      case 'page-export-selected':
+        App.exportSelectedPages();
+        break;
+      case 'page-clear-selection':
+        App.setMultiSelectMode(false);
         break;
       case 'undo':
         App.undo();
@@ -1408,6 +1981,74 @@
     App.toast('已新建草稿');
   }
 
+  /* 导入草稿 JSON（支持多文件）：
+     - 单个文件：替换当前文档（保持原有「导入即载入」的语义）
+     - 多个文件：逐个导入的页面追加到当前文档末尾，避免丢失现有内容 */
+  function importJSONFiles(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+
+    if (list.length === 1) {
+      importJSONFile(list[0]);
+      return;
+    }
+
+    var importedPages = [];
+    var errors = [];
+    var chain = Promise.resolve();
+
+    list.forEach(function (file) {
+      chain = chain.then(function () {
+        return App.storage.readFileAsText(file).then(function (text) {
+          var parsed;
+          try {
+            parsed = JSON.parse(text);
+          } catch (err) {
+            errors.push(file.name + '：不是合法 JSON');
+            return;
+          }
+          var check = App.model.validate(parsed);
+          if (!check.ok) {
+            errors.push(file.name + '：' + check.error);
+            return;
+          }
+          importedPages = importedPages.concat(check.doc.pages);
+        }).catch(function (err) {
+          errors.push(file.name + '：' + (err.message || '读取失败'));
+        });
+      });
+    });
+
+    chain.then(function () {
+      if (!importedPages.length) {
+        App.toast(errors.length ? errors[0] : '导入失败', true);
+        return;
+      }
+      var doc = App.state.doc;
+      var before = doc.pages.length;
+
+      App.history.execute({
+        label: '导入 ' + importedPages.length + ' 个草稿',
+        apply: function () {
+          importedPages.forEach(function (p) {
+            doc.pages.push(p);
+          });
+        },
+        revert: function () {
+          doc.pages.length = before;
+        }
+      });
+
+      App.state.currentPageId = importedPages[0].id;
+      App.state.selection = [];
+      App.onDocumentChanged();
+
+      var msg = '已导入 ' + importedPages.length + ' 个页面';
+      if (errors.length) msg += '（' + errors.length + ' 个文件失败）';
+      App.toast(msg, errors.length > 0);
+    });
+  }
+
   function importJSONFile(file) {
     App.storage.readFileAsText(file).then(function (text) {
       var parsed;
@@ -1445,14 +2086,26 @@
       e.preventDefault();
       var files = e.dataTransfer && e.dataTransfer.files;
       if (!files || !files.length) return;
+      var svgFiles = [];
+      var jsonFiles = [];
       for (var i = 0; i < files.length; i++) {
         var f = files[i];
-        if (/^image\//.test(f.type)) {
+        if (/^image\/svg\+xml$/i.test(f.type) || /\.svg$/i.test(f.name)) {
+          svgFiles.push(f);
+        } else if (/^image\//.test(f.type)) {
           App.insertImageFile(f);
         } else if (/json$/i.test(f.name)) {
-          importJSONFile(f);
+          jsonFiles.push(f);
         }
       }
+      if (svgFiles.length) {
+        App.svgImport.importFiles(svgFiles, currentPage()).then(function (res) {
+          App.onDocumentChanged();
+          App.toast(res.imported ? '已导入 ' + res.imported + ' 个 SVG 文件' : (res.errors[0] || 'SVG 导入失败'),
+            res.imported === 0);
+        });
+      }
+      if (jsonFiles.length) importJSONFiles(jsonFiles);
     });
 
     document.addEventListener('paste', function (e) {
@@ -1508,7 +2161,10 @@
     el.stSave = $('st-save');
     el.stageHint = $('stage-hint');
     el.jsonInput = $('json-input');
+    el.svgInput = $('svg-input');
     el.imageInput = $('image-input');
+    el.pageBatch = $('page-batch');
+    el.pageBatchCount = $('page-batch-count');
     el.penType = $('pen-type');
     el.penColor = $('pen-color');
     el.penWidth = $('pen-width');
