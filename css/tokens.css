@@ -75,6 +75,11 @@
   --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.55);
 
+  /* 3D 色片（调色板） */
+  --chip-edge: rgba(255, 255, 255, 0.9);
+  --chip-tip-bg: #FEF3C7;
+  --chip-tip-fg: #1C1917;
+
   color-scheme: dark;
 }
 
@@ -104,6 +109,11 @@ html[data-theme="light"] {
   --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.12);
   --shadow-md: 0 4px 16px rgba(28, 25, 23, 0.14);
   --shadow-lg: 0 12px 40px rgba(28, 25, 23, 0.18);
+
+  /* 3D 色片：浅色主题下用深色描边与阴影 */
+  --chip-edge: #1C1917;
+  --chip-tip-bg: #FEF3C7;
+  --chip-tip-fg: #1C1917;
 
   color-scheme: light;
 }

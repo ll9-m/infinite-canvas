@@ -31,6 +31,12 @@ body {
   overflow: hidden;
 }
 
+/* 显式指定网格行：圆盘模式下工具条会被 display:none 移出网格流，
+   若不锁定行号，工作区与状态条会依次前移导致布局错乱。 */
+#app > .toolbar { grid-row: 1; }
+#app > .workspace { grid-row: 2; }
+#app > .statusbar { grid-row: 3; }
+
 /* ===== 顶部工具条 ===== */
 .toolbar {
   display: flex;

@@ -122,6 +122,19 @@
   outline-offset: 2px;
 }
 
+/* 原生取色器已被 3D 色片调色板取代，仅保留为自定义颜色的入口 */
+.tb-color-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .tb-range {
   width: 48px;
   accent-color: var(--color-primary);

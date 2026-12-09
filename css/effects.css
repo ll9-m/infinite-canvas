@@ -1,0 +1,619 @@
+/* effects.css — Uiverse 风格交互效果（改写适配本项目）
+   1) .palette-*  : 3D 色片组（源自 Uiverse.io by chase2k25）
+   2) .radial-*   : 圆盘工具栏径向展开（源自 Uiverse.io by Tsiangana）
+   3) 模态框 / 设置面板
+   4) 页面列表收起状态
+*/
+
+/* ==================================================================
+   1) 3D 色片组
+   ================================================================== */
+.palette-items {
+  display: flex;
+  align-items: center;
+  transform-style: preserve-3d;
+  transform: perspective(1000px);
+  padding: 2px 0;
+  flex: 0 0 auto;
+}
+
+.palette-chip {
+  position: relative;
+  flex-shrink: 0;
+  width: 24px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  outline: none;
+  margin: -2px;
+  background-color: transparent;
+  transition: 300ms ease-out;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.palette-chip::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+  width: 24px;
+  height: 24px;
+  background-color: var(--color);
+  border-radius: 5px;
+  border: 2px solid var(--chip-edge);
+  box-shadow: 2px 2px 0 0 var(--chip-edge);
+  pointer-events: none;
+  transition: 300ms cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.palette-chip::before {
+  position: absolute;
+  content: attr(aria-label);
+  left: 50%;
+  bottom: 34px;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  line-height: 1;
+  padding: 4px 7px;
+  background-color: var(--chip-tip-bg);
+  color: var(--chip-tip-fg);
+  border: 2px solid var(--chip-edge);
+  border-radius: 5px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform-origin: bottom center;
+  transition:
+    all 300ms cubic-bezier(0.175, 0.885, 0.32, 1.275),
+    opacity 300ms ease-out,
+    visibility 300ms ease-out;
+  transform: translateX(-50%) scale(0.5) translateY(10px);
+  white-space: nowrap;
+  z-index: 40;
+}
+
+.palette-chip:hover {
+  transform: scale(1.35) translateY(-4px);
+  z-index: 9999;
+}
+
+.palette-chip:hover::before {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) scale(1) translateY(0);
+}
+
+.palette-chip:active::after {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 0 var(--chip-edge);
+}
+
+.palette-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+
+/* 选中的色片：加一圈描边表示当前颜色 */
+.palette-chip.is-active::after {
+  border-color: var(--color);
+  box-shadow:
+    0 0 0 2px var(--canvas-bg),
+    0 0 0 4px var(--color),
+    2px 2px 0 0 var(--chip-edge);
+}
+
+/* 相邻色片跟随缩放 */
+.palette-chip:hover + * {
+  transform: scale(1.22) translateY(-2px);
+  z-index: 999;
+}
+
+.palette-chip:hover + * + * {
+  transform: scale(1.12);
+  z-index: 99;
+}
+
+.palette-chip:has(+ *:hover) {
+  transform: scale(1.22) translateY(-2px);
+  z-index: 999;
+}
+
+.palette-chip:has(+ * + *:hover) {
+  transform: scale(1.12);
+  z-index: 99;
+}
+
+/* ==================================================================
+   2) 圆盘工具栏（径向展开）
+   ================================================================== */
+.radial-toolbar {
+  position: absolute;
+  left: var(--space-4);
+  bottom: var(--space-4);
+  width: 0;
+  height: 0;
+  z-index: 22;
+  pointer-events: none;
+}
+
+/* 中心按钮始终可交互（悬停即展开），展开后工具按钮也可交互 */
+.radial-center {
+  pointer-events: auto;
+}
+
+.radial-toolbar.is-open {
+  pointer-events: auto;
+}
+
+.radial-toolbar.is-open .radial-item {
+  pointer-events: auto;
+}
+
+.radial-center {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  transform: translate(0, 0);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-lg);
+  transition: transform 250ms cubic-bezier(0.175, 0.885, 0.32, 1.275),
+    background var(--dur-fast) var(--ease);
+}
+
+.radial-center:hover {
+  transform: scale(1.08);
+}
+
+.radial-center:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.radial-items {
+  position: absolute;
+  left: 23px;
+  bottom: 23px;
+  width: 0;
+  height: 0;
+}
+
+.radial-item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: rotate(var(--radial-angle)) translateX(0) rotate(calc(-1 * var(--radial-angle))) scale(0.4);
+  transition:
+    transform 300ms cubic-bezier(0.175, 0.885, 0.32, 1.275),
+    opacity 220ms ease-out,
+    visibility 220ms ease-out,
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+  box-shadow: var(--shadow-md);
+}
+
+.radial-toolbar.is-open .radial-item {
+  opacity: 1;
+  visibility: visible;
+  transform: rotate(var(--radial-angle)) translateX(var(--radial-radius, 132px))
+    rotate(calc(-1 * var(--radial-angle))) scale(1);
+}
+
+/* 逐个延迟出现，形成扇形展开的层次感 */
+.radial-toolbar.is-open .radial-item:nth-child(1) { transition-delay: 0ms; }
+.radial-toolbar.is-open .radial-item:nth-child(2) { transition-delay: 18ms; }
+.radial-toolbar.is-open .radial-item:nth-child(3) { transition-delay: 36ms; }
+.radial-toolbar.is-open .radial-item:nth-child(4) { transition-delay: 54ms; }
+.radial-toolbar.is-open .radial-item:nth-child(5) { transition-delay: 72ms; }
+.radial-toolbar.is-open .radial-item:nth-child(6) { transition-delay: 90ms; }
+.radial-toolbar.is-open .radial-item:nth-child(7) { transition-delay: 108ms; }
+.radial-toolbar.is-open .radial-item:nth-child(8) { transition-delay: 126ms; }
+.radial-toolbar.is-open .radial-item:nth-child(9) { transition-delay: 144ms; }
+.radial-toolbar.is-open .radial-item:nth-child(10) { transition-delay: 162ms; }
+
+.radial-item:hover {
+  background: var(--color-primary);
+  color: #fff;
+  transform: rotate(var(--radial-angle)) translateX(var(--radial-radius, 132px))
+    rotate(calc(-1 * var(--radial-angle))) scale(1.22) !important;
+  z-index: 9999;
+}
+
+.radial-item.is-active {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.radial-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 径向提示气泡 */
+.radial-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) scale(0.6);
+  transform-origin: bottom center;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    all 220ms cubic-bezier(0.175, 0.885, 0.32, 1.275),
+    opacity 180ms ease-out,
+    visibility 180ms ease-out;
+  box-shadow: var(--shadow-md);
+}
+
+.radial-item:hover .radial-tip,
+.radial-item:focus-visible .radial-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) scale(1);
+}
+
+/* 圆盘工具栏模式下隐藏顶部长条工具条 */
+html[data-toolbar="disc"] .toolbar {
+  display: none;
+}
+
+html[data-toolbar="bar"] .radial-toolbar {
+  display: none;
+}
+
+/* ==================================================================
+   3) 模态框 / 设置面板
+   ================================================================== */
+body.has-modal {
+  overflow: hidden;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+  animation: modal-fade 160ms ease-out;
+}
+
+.modal-overlay[hidden] {
+  display: none;
+}
+
+@keyframes modal-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modal {
+  width: 480px;
+  max-width: 100%;
+  max-height: min(86vh, 720px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: modal-rise 200ms cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+@keyframes modal-rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  flex: 0 0 auto;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.modal-body {
+  padding: var(--space-4);
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  flex: 0 0 auto;
+}
+
+.modal-foot:empty {
+  display: none;
+}
+
+.modal-action.is-primary {
+  background: var(--color-primary);
+  color: #fff;
+  border-color: var(--color-primary-hover);
+}
+
+.modal-action.is-danger {
+  background: var(--color-danger);
+  color: #fff;
+  border-color: var(--color-danger);
+}
+
+.modal-action.is-primary:hover,
+.modal-action.is-danger:hover {
+  background: var(--color-primary-hover);
+  color: #fff;
+}
+
+/* 设置面板 */
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings-tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+}
+
+.settings-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.settings-tab:hover {
+  color: var(--color-text);
+}
+
+.settings-tab[aria-selected="true"] {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.settings-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.settings-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 240px;
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.set-row:last-of-type {
+  border-bottom: none;
+}
+
+.set-label {
+  font-size: var(--text-base);
+  color: var(--color-text);
+  flex: 0 0 auto;
+}
+
+.set-select {
+  min-width: 140px;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+
+.set-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.set-toggle {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.set-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.set-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.set-range {
+  width: 140px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.set-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  min-width: 44px;
+  text-align: right;
+}
+
+.set-color {
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+  cursor: pointer;
+}
+
+.set-hint {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--color-muted);
+}
+
+.set-about-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: var(--space-1);
+}
+
+.set-about-line {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  margin-bottom: var(--space-2);
+}
+
+.set-about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.set-about-links a {
+  color: var(--color-primary);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.set-about-links a:hover {
+  border-bottom-color: var(--color-primary);
+}
+
+.set-about-links a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ==================================================================
+   4) 页面列表收起
+   ================================================================== */
+.workspace.panel-collapsed {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.workspace.panel-collapsed.has-inspector {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.page-panel {
+  overflow: hidden;
+  transition: width var(--dur-base) var(--ease);
+}
+
+/* 收起后仅保留一个竖向标签 */
+.panel-collapsed-toggle {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  padding: var(--space-3) 3px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-left: none;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  z-index: 15;
+  display: none;
+}
+
+.workspace.panel-collapsed .panel-collapsed-toggle {
+  display: block;
+}
+
+.panel-collapsed-toggle:hover {
+  color: var(--color-text);
+  background: var(--color-card-hover);
+}
+
+.panel-collapsed-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}

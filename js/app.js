@@ -753,7 +753,22 @@
     if (el.canvas) {
       el.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
     }
+    if (App.radialToolbar) App.radialToolbar.syncActive();
     updateHint();
+  };
+
+  /* 切换工具栏样式：bar（长条）| disc（圆盘） */
+  App.setToolbarStyle = function (style) {
+    var mode = style === 'disc' ? 'disc' : 'bar';
+    document.documentElement.setAttribute('data-toolbar', mode);
+    if (App.radialToolbar) {
+      App.radialToolbar.setVisible(mode === 'disc');
+      if (mode === 'disc') App.radialToolbar.syncActive();
+    }
+    /* 圆盘模式下顶栏隐藏，状态提示需给出替代入口 */
+    if (mode === 'disc') {
+      App.toast('已切换为圆盘工具栏，点击画布右下角的圆形按钮展开工具');
+    }
   };
 
   App.toggleMinimap = function () {
@@ -765,24 +780,25 @@
   };
 
   App.toggleTheme = function () {
-    var next = App.state.theme === 'dark' ? 'light' : 'dark';
-    App.state.theme = next;
-    document.documentElement.setAttribute('data-theme', next);
+    var current = App.settings.get('theme');
+    var next;
+    if (current === 'dark') next = 'light';
+    else if (current === 'light') next = 'system';
+    else next = 'dark';
+    App.settings.set('theme', next);
+    App.settings.applyTheme();
+    App.updateThemeIcon();
+    App.toast('主题：' + (next === 'dark' ? '深色' : next === 'light' ? '浅色' : '跟随系统'));
+  };
+
+  /* 主题图标跟随当前主题 */
+  App.updateThemeIcon = function () {
     var icon = document.getElementById('theme-icon');
-    if (icon) {
-      icon.innerHTML = next === 'dark'
-        ? '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"></path>'
-        : '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>';
-    }
-    App.render.request();
-    App.overlay.sync();
-    App.minimap.refresh();
-    renderPageStrip();   /* 缩略图背景随主题变化，需重绘 */
-    try {
-      global.localStorage.setItem('seewo-canvas:theme', next);
-    } catch (err) {
-      /* 忽略存储异常 */
-    }
+    if (!icon) return;
+    var theme = document.documentElement.getAttribute('data-theme');
+    icon.innerHTML = theme === 'light'
+      ? '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>'
+      : '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"></path>';
   };
 
   /* ---------- z 顺序 ---------- */
@@ -1230,8 +1246,7 @@
   }
 
   function renderPageStrip() {
-    if (!el.pageStrip) return;
-    var doc = App.state.doc;
+    if (!el.pageStrip) return;    var doc = App.state.doc;
     var existing = el.pageStrip.querySelectorAll('.page-thumb');
     var wanted = doc.pages.length;
 
@@ -1428,6 +1443,9 @@
 
     updatePageBatchBar();
   }
+
+  /* 供设置模块在主题变化时重绘缩略图 */
+  App.renderPageStrip = renderPageStrip;
 
   /* ---------- 属性面板 ---------- */
 
@@ -1827,16 +1845,31 @@
 
     el.penType.addEventListener('change', function () {
       App.state.penType = el.penType.value;
+      App.settings.set('penType', el.penType.value);
     });
     el.penColor.addEventListener('input', function () {
       App.state.penColor = el.penColor.value;
+      App.settings.set('penColor', el.penColor.value);
+      App.palette.select(el.penColor.value);
     });
     el.penWidth.addEventListener('input', function () {
       App.state.penWidth = parseInt(el.penWidth.value, 10) || 4;
+      App.settings.set('penWidth', App.state.penWidth);
     });
     el.shapeKind.addEventListener('change', function () {
       App.state.shapeKind = el.shapeKind.value;
+      App.settings.set('shapeKind', el.shapeKind.value);
     });
+
+    /* 画笔预设调色板（3D 色片交互） */
+    if (el.penPalette) {
+      App.palette.build(el.penPalette, function (value) {
+        App.state.penColor = value;
+        el.penColor.value = value;
+        App.settings.set('penColor', value);
+      });
+      App.palette.select(App.state.penColor);
+    }
 
     el.zoomInput.addEventListener('change', function () {
       var v = parseFloat(el.zoomInput.value);
@@ -1878,7 +1911,14 @@
   function handleAction(action) {
     switch (action) {
       case 'new-doc':
-        newDocument();
+        requestNewDocument();
+        break;
+      case 'open-settings':
+        App.settings.open();
+        break;
+      case 'toggle-panel':
+        App.settings.set('panelCollapsed', !App.settings.get('panelCollapsed'));
+        App.settings.applyPanelCollapsed();
         break;
       case 'import-json':
         el.jsonInput.click();
@@ -1979,6 +2019,37 @@
     App.viewport.reset();
     App.onDocumentChanged();
     App.toast('已新建草稿');
+  }
+
+  /* 新建草稿：若当前草稿有内容且尚未导出，先询问是否保存 */
+  function requestNewDocument() {
+    var doc = App.state.doc;
+    var hasContent = doc.pages.some(function (p) {
+      return p.elements && p.elements.length > 0;
+    });
+    if (!hasContent) {
+      newDocument();
+      return;
+    }
+    App.dialog.choose({
+      title: '新建草稿',
+      message: '当前草稿尚未保存。是否先保存当前草稿，再新建一个空白草稿？',
+      actions: [
+        { label: '保存并新建', primary: true, value: 'save' },
+        { label: '直接新建', value: 'discard' },
+        { label: '取消', value: 'cancel' }
+      ]
+    }).then(function (choice) {
+      if (choice === 'save') {
+        App.exporter.exportJSON();
+        App.toast('已导出当前草稿，正在新建…');
+        setTimeout(function () {
+          newDocument();
+        }, 350);
+      } else if (choice === 'discard') {
+        newDocument();
+      }
+    });
   }
 
   /* 导入草稿 JSON（支持多文件）：
@@ -2168,19 +2239,10 @@
     el.penType = $('pen-type');
     el.penColor = $('pen-color');
     el.penWidth = $('pen-width');
+    el.penPalette = $('pen-palette');
     el.shapeKind = $('shape-kind');
     el.minimap = $('minimap');
-
-    /* 主题偏好 */
-    try {
-      var savedTheme = global.localStorage.getItem('seewo-canvas:theme');
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        App.state.theme = savedTheme;
-        document.documentElement.setAttribute('data-theme', savedTheme);
-      }
-    } catch (err) {
-      /* 忽略存储异常 */
-    }
+    el.radialToolbar = $('radial-toolbar');
 
     /* 文档：优先从 localStorage 恢复 */
     var restored = App.storage.load();
@@ -2197,6 +2259,11 @@
     App.tools.init(el.canvas);
     App.keyboard.init();
     App.minimap.init($('minimap-canvas'));
+
+    /* 设置：应用已保存的偏好（主题 / 工具栏样式 / 面板收起等） */
+    App.settings.applyAll();
+    App.setToolbarStyle(App.settings.get('toolbarStyle'));
+    App.radialToolbar.init();
 
     App.overlay.setChangeHandler(function (id, value, original) {
       var e = App.model.findElement(App.state.doc, id);

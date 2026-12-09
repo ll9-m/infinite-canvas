@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/effects.css">
 </head>
 <body>
 <div id="app">
@@ -72,7 +73,8 @@
         <option value="brush">毛笔</option>
         <option value="highlighter">荧光笔</option>
       </select>
-      <input type="color" id="pen-color" class="tb-color" value="#7C3AED" aria-label="画笔颜色">
+      <input type="color" id="pen-color" class="tb-color tb-color-hidden" value="#7C3AED" aria-label="画笔颜色（自定义）" tabindex="-1">
+      <div class="palette-items" id="pen-palette" role="group" aria-label="画笔预设颜色"></div>
       <input type="range" id="pen-width" class="tb-range" min="1" max="16" step="1" value="4" aria-label="画笔粗细">
     </div>
 
@@ -176,17 +178,28 @@
       <button type="button" class="tb-btn" data-action="toggle-theme" aria-label="切换明暗主题" title="切换明暗主题">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" id="theme-icon"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"></path></svg>
       </button>
+      <button type="button" class="tb-btn" data-action="open-settings" aria-label="打开设置" title="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+      </button>
     </div>
   </header>
 
   <!-- ===== 工作区 ===== -->
   <div class="workspace" id="workspace">
 
+    <!-- 页面列表收起时的竖向把手 -->
+    <button type="button" class="panel-collapsed-toggle" data-action="toggle-panel" aria-pressed="false" aria-label="展开页面列表" title="展开页面列表">
+      页面
+    </button>
+
     <!-- 左侧页面列表 -->
     <aside class="page-panel" aria-label="页面列表">
       <div class="panel-head">
         <h2 class="panel-title" id="page-panel-title">页面</h2>
         <div class="panel-head-actions">
+          <button type="button" class="tb-btn tb-btn-sm" data-action="toggle-panel" aria-pressed="false" aria-label="收起页面列表" title="收起页面列表">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg>
+          </button>
           <button type="button" class="tb-btn tb-btn-sm" data-action="page-select-mode" aria-pressed="false" aria-label="多选页面" title="多选页面（长按缩略图也可进入）">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
           </button>
@@ -239,6 +252,9 @@
         <button type="button" class="tb-btn tb-btn-sm tb-btn-text" data-action="zoom-fit" aria-label="适配内容" title="适配内容 (Ctrl+1)">适配</button>
         <button type="button" class="tb-btn tb-btn-sm tb-btn-text" data-action="zoom-reset" aria-label="重置为 100%" title="重置 100% (Ctrl+0)">100%</button>
       </div>
+
+      <!-- 圆盘工具栏（圆盘样式时启用） -->
+      <div class="radial-toolbar" id="radial-toolbar" hidden></div>
     </main>
 
     <!-- 右侧属性面板 -->
@@ -268,6 +284,10 @@
 <script src="js/render.js"></script>
 <script src="js/dom-overlay.js"></script>
 <script src="js/svg-import.js"></script>
+<script src="js/dialog.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/palette.js"></script>
+<script src="js/radial-toolbar.js"></script>
 <script src="js/interaction.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/keyboard.js"></script>
