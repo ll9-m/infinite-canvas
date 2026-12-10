@@ -8,6 +8,8 @@
 
   App.state = {
     doc: null,
+    drafts: [],          /* 草稿库：数量不设上限 */
+    draftId: null,       /* 当前草稿 id */
     currentPageId: null,
     selection: [],
     activeTool: 'select',
@@ -95,8 +97,10 @@
 
     /* 自动保存可在设置中关闭 */
     if (!App.settings || App.settings.get('autoSave')) {
+      /* 整库保存：草稿数量不设上限，全部草稿一起落盘 */
+      App.draft.syncDoc();
       App.storage.scheduleSave(function () {
-        return App.state.doc;
+        return App.draft.payload();
       });
     }
   };
@@ -214,16 +218,11 @@
     App.el.minimap = App.$('minimap');
     App.el.radialToolbar = App.$('radial-toolbar');
     App.el.stInspector = App.$('st-inspector');
+    App.el.draftSwitch = App.$('draft-switch');
+    App.el.draftName = App.$('draft-name');
 
-    /* 文档：优先从 localStorage 恢复 */
-    var restored = App.storage.load();
-    if (restored) {
-      App.state.doc = restored;
-      App.state.currentPageId = restored.pages[0].id;
-    } else {
-      App.state.doc = App.model.createDoc();
-      App.state.currentPageId = App.state.doc.pages[0].id;
-    }
+    /* 草稿库：恢复全部草稿（草稿数量不设上限） */
+    App.draft.init();
 
     App.render.init(App.el.canvas);
     App.overlay.init(App.el.overlay);

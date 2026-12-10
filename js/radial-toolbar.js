@@ -115,15 +115,24 @@
 
   /* ---------- 分页 ---------- */
 
-  /* 依据当前排序把命令切成若干目录 */
+  /* 依据当前排序把命令切成若干目录；
+     收藏夹（常用工具）单独成页，固定排在最前面 */
   function computePages() {
     var order = App.settings.get('toolbarOrder');
     var cmds = App.commands.resolve(order);
+    var favs = App.commands.pick(App.settings.get('favorites') || []);
     var out = [];
-    for (var i = 0; i < cmds.length; i += PAGE_SIZE) {
-      out.push(cmds.slice(i, i + PAGE_SIZE));
+
+    if (favs.length) {
+      for (var j = 0; j < favs.length; j += PAGE_SIZE) {
+        out.push({ type: 'fav', items: favs.slice(j, j + PAGE_SIZE) });
+      }
     }
-    return out.length ? out : [cmds];
+    for (var i = 0; i < cmds.length; i += PAGE_SIZE) {
+      out.push({ type: 'page', items: cmds.slice(i, i + PAGE_SIZE) });
+    }
+    if (!out.length) out.push({ type: 'page', items: cmds });
+    return out;
   }
 
   function pageCount() {
@@ -137,9 +146,10 @@
       el.remove();
     });
     hoverItem = null;
-    var list = pages[page] || [];
-    var n = list.length;
-    list.forEach(function (cmd, i) {
+    var list = pages[page] || { items: [] };
+    var items = list.items;
+    var n = items.length;
+    items.forEach(function (cmd, i) {
       var item = document.createElement('button');
       item.type = 'button';
       item.className = 'radial-item';
@@ -198,15 +208,16 @@
     for (var i = 0; i < pages.length; i++) {
       var dot = document.createElement('button');
       dot.type = 'button';
-      dot.className = 'radial-page-dot' + (i === page ? ' is-current' : '');
-      dot.setAttribute('aria-label', '目录 ' + (i + 1));
-      dot.title = '目录 ' + (i + 1) + ' / ' + pages.length;
+      var isFav = pages[i] && pages[i].type === 'fav';
+      dot.className = 'radial-page-dot' + (i === page ? ' is-current' : '') + (isFav ? ' is-fav' : '');
+      dot.setAttribute('aria-label', (isFav ? '收藏夹 ' : '目录 ') + (i + 1));
+      dot.title = (isFav ? '收藏夹 ' : '目录 ') + (i + 1) + ' / ' + pages.length;
       dot.setAttribute('data-page', String(i));
       hubPages.appendChild(dot);
     }
     var count = document.createElement('span');
     count.className = 'radial-page-count';
-    count.textContent = (page + 1) + ' / ' + pages.length;
+    count.textContent = (pages[page] && pages[page].type === 'fav' ? '收藏夹 ' : '') + (page + 1) + ' / ' + pages.length;
     hubPages.appendChild(count);
   }
 

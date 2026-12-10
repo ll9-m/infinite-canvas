@@ -5,14 +5,10 @@
   var App = global.App || (global.App = {});
 
   function newDocument() {
-    var doc = App.model.createDoc();
-    App.state.doc = doc;
-    App.state.currentPageId = doc.pages[0].id;
-    App.state.selection = [];
-    App.history.clear();
+    /* 新建的是「另一个草稿」，当前草稿原样保留在草稿库里 */
     App.overlay.clear();
     App.viewport.reset();
-    App.onDocumentChanged();
+    App.draft.create();
     App.toast('已新建草稿');
   }
 
@@ -28,7 +24,7 @@
     }
     App.dialog.choose({
       title: '新建草稿',
-      message: '当前草稿尚未保存。是否先保存当前草稿，再新建一个空白草稿？',
+      message: '当前草稿有内容。是否先导出一份 JSON 备份，再新建一个空白草稿？（原草稿会保留在草稿库中）',
       actions: [
         { label: '保存并新建', primary: true, value: 'save' },
         { label: '直接新建', value: 'discard' },

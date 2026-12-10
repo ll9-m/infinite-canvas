@@ -5,7 +5,8 @@
   var App = global.App || (global.App = {});
   var storage = (App.storage = {});
 
-  var KEY = 'seewo-canvas:doc';
+  var KEY = 'seewo-canvas:doc';        /* 旧版单草稿键，仅用于迁移 */
+  var DRAFTS_KEY = 'infinite-canvas:drafts';  /* 草稿库注册表 */
   var SAVE_DELAY = 400;
 
   var timer = null;
@@ -26,12 +27,12 @@
     }, SAVE_DELAY);
   };
 
-  storage.saveNow = function (getDoc) {
+  storage.saveNow = function (getPayload) {
     try {
-      var doc = typeof getDoc === 'function' ? getDoc() : getDoc;
-      if (!doc) return false;
-      var json = JSON.stringify(App.model.serialize(doc));
-      global.localStorage.setItem(KEY, json);
+      var payload = typeof getPayload === 'function' ? getPayload() : getPayload;
+      if (!payload) return false;
+      var json = JSON.stringify(payload);
+      global.localStorage.setItem(DRAFTS_KEY, json);
       setStatus('已保存 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }), false);
       return true;
     } catch (err) {
@@ -47,7 +48,43 @@
     }
   };
 
-  storage.load = function () {
+  /* 读取草稿库；没有注册表时尝试迁移旧版单草稿数据 */
+  storage.loadDrafts = function () {
+    var raw = null;
+    try {
+      raw = global.localStorage.getItem(DRAFTS_KEY);
+    } catch (err) {
+      return null;
+    }
+    if (!raw) return migrateLegacy();
+    try {
+      var parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.drafts) || !parsed.drafts.length) return null;
+      var drafts = [];
+      parsed.drafts.forEach(function (item) {
+        var check = App.model.validate(item.doc);
+        if (!check.ok) return;
+        drafts.push({
+          id: item.id || ('d' + drafts.length),
+          name: item.name || ('草稿 ' + (drafts.length + 1)),
+          createdAt: item.createdAt || Date.now(),
+          updatedAt: item.updatedAt || Date.now(),
+          doc: check.doc
+        });
+      });
+      if (!drafts.length) return null;
+      var activeId = parsed.activeId;
+      var found = false;
+      drafts.forEach(function (d) { if (d.id === activeId) found = true; });
+      if (!found) activeId = drafts[0].id;
+      return { activeId: activeId, drafts: drafts };
+    } catch (err) {
+      return null;
+    }
+  };
+
+  /* 旧版（单草稿）数据迁移为草稿库中的第一个草稿 */
+  function migrateLegacy() {
     var raw = null;
     try {
       raw = global.localStorage.getItem(KEY);
@@ -56,21 +93,22 @@
     }
     if (!raw) return null;
     try {
-      var parsed = JSON.parse(raw);
-      var check = App.model.validate(parsed);
-      return check.ok ? check.doc : null;
+      var check = App.model.validate(JSON.parse(raw));
+      if (!check.ok) return null;
+      return {
+        activeId: 'd1',
+        drafts: [{
+          id: 'd1',
+          name: '草稿 1',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          doc: check.doc
+        }]
+      };
     } catch (err) {
       return null;
     }
-  };
-
-  storage.clear = function () {
-    try {
-      global.localStorage.removeItem(KEY);
-    } catch (err) {
-      /* 忽略 */
-    }
-  };
+  }
 
   storage.hasError = function () {
     return !!lastError;
@@ -153,5 +191,5 @@
     });
   };
 
-  storage.KEY = KEY;
+  storage.KEY = DRAFTS_KEY;
 })(window);

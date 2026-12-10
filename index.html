@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>无限画布 · 希沃式白板原型</title>
+<title>无限画布 · 离线板书原型</title>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/components.css">
@@ -42,7 +42,11 @@
     <!-- 左侧页面列表 -->
     <aside class="page-panel" aria-label="页面列表">
       <div class="panel-head">
-        <h2 class="panel-title" id="page-panel-title">页面</h2>
+        <button type="button" class="draft-switch" id="draft-switch" aria-haspopup="dialog" title="草稿库">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6l2 2h8v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"></path></svg>
+          <span class="draft-switch-name" id="draft-name">草稿 1</span>
+          <span class="draft-switch-caret" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></span>
+        </button>
         <div class="panel-head-actions">
           <button type="button" class="tb-btn tb-btn-sm" data-action="toggle-panel" aria-pressed="false" aria-label="收起页面列表" title="收起页面列表">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg>
@@ -70,7 +74,7 @@
         </button>
       </div>
 
-      <div class="page-strip" id="page-strip" role="listbox" aria-multiselectable="true" aria-labelledby="page-panel-title"></div>
+      <div class="page-strip" id="page-strip" role="listbox" aria-multiselectable="true" aria-labelledby="draft-switch"></div>
     </aside>
 
     <!-- 画布区 -->
@@ -144,6 +148,7 @@
 <script src="js/keyboard.js"></script>
 <script src="js/minimap.js"></script>
 <script src="js/exporter.js"></script>
+<script src="js/drafts.js"></script>
 <script src="js/elements.js"></script>
 <script src="js/layers.js"></script>
 <script src="js/zoom.js"></script>

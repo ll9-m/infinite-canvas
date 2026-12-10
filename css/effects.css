@@ -498,6 +498,15 @@
   border-color: var(--color-primary);
 }
 
+/* 收藏夹页的圆点 */
+.radial-page-dot.is-fav {
+  border-color: var(--color-primary);
+}
+
+.radial-page-dot.is-fav.is-current {
+  background: var(--color-primary);
+}
+
 .radial-page-count {
   margin-left: 5px;
   font-size: var(--text-xs);
@@ -1008,6 +1017,66 @@ body.has-modal {
   height: 14px;
 }
 
+/* 拖拽排序：手柄、拖动中与落点提示 */
+.set-order-drag {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+  cursor: grab;
+}
+
+.set-order-drag svg {
+  width: 14px;
+  height: 14px;
+}
+
+.set-order-row.is-dragging {
+  opacity: 0.45;
+}
+
+.set-order-row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--color-primary);
+}
+
+.set-order-row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--color-primary);
+}
+
+/* 收藏（圆盘收藏夹） */
+.set-order-fav {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.set-order-fav:hover {
+  background: var(--color-card-hover);
+  color: #FACC15;
+}
+
+.set-order-fav.is-active {
+  color: #FACC15;
+  border-color: var(--chip-edge);
+  background: var(--color-card);
+}
+
+.set-order-fav:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .set-order-reset {
   margin-top: var(--space-3);
 }
@@ -1059,6 +1128,16 @@ body.has-modal {
   flex-wrap: wrap;
   gap: var(--space-3);
   margin-top: var(--space-2);
+}
+
+.set-about-tag {
+  display: inline-block;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  background: var(--color-card);
 }
 
 .set-about-links a {

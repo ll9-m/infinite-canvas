@@ -8,7 +8,8 @@
   var App = global.App || (global.App = {});
   var settings = (App.settings = {});
 
-  var KEY = 'seewo-canvas:settings';
+  var KEY = 'infinite-canvas:settings';
+  var LEGACY_KEY = 'seewo-canvas:settings';   /* 旧版键，仅用于读取迁移 */
 
   var DEFAULTS = {
     theme: 'dark',          /* dark | light | system */
@@ -24,7 +25,8 @@
     inspectorAutoOpen: true,/* 选中对象时是否自动展开属性面板 */
     selectionBox: 'always', /* always | off：是否显示选中框与手柄 */
     autoSelect: true,       /* 绘制完成后是否自动选中对象 */
-    autoSelectTools: null   /* 按工具的自动选中偏好（null = 全部自动） */
+    autoSelectTools: null,  /* 按工具的自动选中偏好（null = 全部自动） */
+    favorites: []           /* 圆盘工具栏收藏夹（命令 id 列表） */
   };
 
   var values = null;
@@ -34,6 +36,7 @@
     values = Object.assign({}, DEFAULTS);
     try {
       var raw = global.localStorage.getItem(KEY);
+      if (!raw) raw = global.localStorage.getItem(LEGACY_KEY);   /* 迁移旧键 */
       if (raw) {
         var parsed = JSON.parse(raw);
         Object.keys(DEFAULTS).forEach(function (k) {
@@ -368,27 +371,30 @@
     frag.appendChild(item('about', '关于无限画布', 'v1.2.0', function (body) {
       var desc = document.createElement('p');
       desc.className = 'set-about-desc';
-      desc.textContent = '仿照希沃白板（Seewo EasiNote）无限画布板书功能的可交互 Web 原型。无限画布、多页板书、思维导图、SVG 导入导出。零构建、零依赖，可离线运行。';
+      desc.textContent = '无限画布 —— 一个零构建、零依赖、可离线运行的 Web 板书原型。画布可无限延展，草稿数量与每页页数均不设上限，支持思维导图、SVG 矢量导入导出与圆盘工具栏。';
       body.appendChild(desc);
 
-      var links = document.createElement('div');
-      links.className = 'set-about-links';
+      var feats = document.createElement('div');
+      feats.className = 'set-about-links';
       [
-        { label: '希沃白板官网', href: 'https://easinote.seewo.com/' },
-        { label: '视源股份产品页', href: 'https://www.cvtapi.com/product/xwbb' }
-      ].forEach(function (item) {
-        var a = document.createElement('a');
-        a.href = item.href;
-        a.textContent = item.label;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        links.appendChild(a);
+        '无限延展画布', '无限草稿 · 每份草稿无限页', '思维导图',
+        'SVG 矢量导入导出', '圆盘 / 长条双工具栏', '本地自动保存'
+      ].forEach(function (text) {
+        var span = document.createElement('span');
+        span.className = 'set-about-tag';
+        span.textContent = text;
+        feats.appendChild(span);
       });
-      body.appendChild(links);
+      body.appendChild(feats);
+
+      var tech = document.createElement('p');
+      tech.className = 'set-about-line';
+      tech.textContent = '原生 JavaScript + Canvas 2D，无框架、无打包、无外部网络请求，双击 index.html 即可离线使用。';
+      body.appendChild(tech);
 
       var shortcut = document.createElement('p');
       shortcut.className = 'set-hint';
-      shortcut.textContent = '快捷键：V 选择 / P 画笔 / T 文本 / N 便签 / S 形状 / C 连线 / I 图片 / M 思维导图；方向键平移或移动选中对象；+/- 缩放；Ctrl+Z 撤销。圆盘工具栏下按 Tab 可展开工具组。';
+      shortcut.textContent = '快捷键：V 选择 / P 画笔 / T 文本 / N 便签 / S 形状 / C 连线 / I 图片 / M 思维导图；方向键平移或移动选中对象；+/- 缩放；Ctrl+Z 撤销。圆盘工具栏下按 Tab 可在鼠标处展开，滚轮切换目录。';
       body.appendChild(shortcut);
     }));
 
@@ -427,7 +433,37 @@
     if (App.radialToolbar) App.radialToolbar.rebuild();
   }
 
-  /* 排序列表：每行一个命令，可上移 / 下移 */
+  /* 把某个命令移动到目标命令之前 / 之后 */
+  function moveCommandTo(fromId, toId, before) {
+    var order = currentOrder();
+    var fi = order.indexOf(fromId);
+    if (fi < 0) return false;
+    order.splice(fi, 1);
+    var ti = order.indexOf(toId);
+    if (ti < 0) {
+      order.splice(Math.min(fi, order.length), 0, fromId);
+      return false;
+    }
+    order.splice(before ? ti : ti + 1, 0, fromId);
+    settings.set('toolbarOrder', order);
+    if (App.renderToolbar) App.renderToolbar();
+    if (App.radialToolbar) App.radialToolbar.rebuild();
+    return true;
+  }
+  settings.moveCommandTo = moveCommandTo;
+
+  /* 收藏 / 取消收藏（圆盘工具栏收藏夹） */
+  function toggleFavorite(id) {
+    var list = (settings.get('favorites') || []).slice();
+    var i = list.indexOf(id);
+    if (i >= 0) list.splice(i, 1);
+    else list.push(id);
+    settings.set('favorites', list);
+    if (App.radialToolbar) App.radialToolbar.rebuild();
+  }
+  settings.toggleFavorite = toggleFavorite;
+
+  /* 排序列表：每行一个命令，可拖拽排序 / 上移 / 下移 / 收藏 */
   function buildOrderList() {
     var wrap = document.createElement('div');
     wrap.className = 'set-order-list';
@@ -437,8 +473,11 @@
         'stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"></path></svg>';
     }
 
+    var dragId = null;
+
     function render() {
       wrap.innerHTML = '';
+      var favs = settings.get('favorites') || [];
       currentOrder().forEach(function (id) {
         var cmd = App.commands.byId(id);
         if (!cmd) return;
@@ -446,6 +485,14 @@
         var row = document.createElement('div');
         row.className = 'set-order-row';
         row.setAttribute('data-cmd', cmd.id);
+        row.setAttribute('draggable', 'true');
+
+        /* 拖拽手柄 */
+        var handle = document.createElement('span');
+        handle.className = 'set-order-drag';
+        handle.setAttribute('aria-hidden', 'true');
+        handle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"></path></svg>';
+        row.appendChild(handle);
 
         var icon = document.createElement('span');
         icon.className = 'set-order-icon';
@@ -455,6 +502,21 @@
         var label = document.createElement('span');
         label.className = 'set-order-label';
         label.textContent = cmd.label;
+
+        /* 收藏（圆盘收藏夹） */
+        var isFav = favs.indexOf(cmd.id) >= 0;
+        var fav = document.createElement('button');
+        fav.type = 'button';
+        fav.className = 'set-order-fav' + (isFav ? ' is-active' : '');
+        fav.setAttribute('aria-label', (isFav ? '取消收藏 ' : '收藏 ') + cmd.label);
+        fav.title = isFav ? '取消收藏（圆盘收藏夹）' : '收藏到圆盘收藏夹';
+        fav.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+        fav.textContent = '★';
+        fav.addEventListener('click', function () {
+          toggleFavorite(cmd.id);
+          render();
+        });
+        row.appendChild(fav);
 
         var up = document.createElement('button');
         up.type = 'button';
@@ -480,7 +542,50 @@
         row.appendChild(label);
         row.appendChild(up);
         row.appendChild(down);
+
+        /* 拖拽排序 */
+        row.addEventListener('dragstart', function (e) {
+          dragId = cmd.id;
+          row.classList.add('is-dragging');
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            try { e.dataTransfer.setData('text/plain', cmd.id); } catch (err) { }
+          }
+        });
+        row.addEventListener('dragend', function () {
+          dragId = null;
+          row.classList.remove('is-dragging');
+          clearDropMarks();
+        });
+        row.addEventListener('dragover', function (e) {
+          if (!dragId || dragId === cmd.id) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+          var r = row.getBoundingClientRect();
+          var before = e.clientY < r.top + r.height / 2;
+          row.classList.toggle('is-drop-before', before);
+          row.classList.toggle('is-drop-after', !before);
+        });
+        row.addEventListener('dragleave', function () {
+          row.classList.remove('is-drop-before', 'is-drop-after');
+        });
+        row.addEventListener('drop', function (e) {
+          e.preventDefault();
+          var before = row.classList.contains('is-drop-before');
+          var from = dragId;
+          clearDropMarks();
+          if (from && from !== cmd.id && moveCommandTo(from, cmd.id, before)) {
+            render();
+          }
+        });
+
         wrap.appendChild(row);
+      });
+    }
+
+    function clearDropMarks() {
+      Array.prototype.forEach.call(wrap.querySelectorAll('.set-order-row'), function (r) {
+        r.classList.remove('is-drop-before', 'is-drop-after');
       });
     }
 
@@ -512,7 +617,7 @@
 
       var tip = document.createElement('p');
       tip.className = 'set-hint';
-      tip.textContent = '顺序同时作用于长条工具栏与圆盘工具栏：圆盘按顺序分页，滚轮可切换页面，把常用工具放到前面即可让它们出现在第一页。';
+      tip.textContent = '拖动行即可调整顺序（也可用上下按钮）；顺序同时作用于长条工具栏与圆盘工具栏。点 ★ 可把工具收进圆盘工具栏的「收藏夹」页，收藏夹固定排在最前面。';
       body.appendChild(tip);
     }));
 

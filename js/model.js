@@ -269,7 +269,7 @@
   model.serialize = function (doc) {
     return {
       version: SCHEMA_VERSION,
-      app: 'seewo-canvas-prototype',
+      app: 'infinite-canvas-prototype',
       exportedAt: new Date().toISOString(),
       pages: doc.pages.map(function (page) {
         return {

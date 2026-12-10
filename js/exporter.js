@@ -293,7 +293,7 @@
     var doc = App.state.doc;
     var single = {
       version: App.model.SCHEMA_VERSION,
-      app: 'seewo-canvas-prototype',
+      app: 'infinite-canvas-prototype',
       exportedAt: new Date().toISOString(),
       pages: App.model.serialize(doc).pages.filter(function (p) {
         return p.id === page.id;

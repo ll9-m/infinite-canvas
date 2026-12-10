@@ -192,6 +192,16 @@
       cmd.icon + '</svg>';
   };
 
+  /* 按 id 取出命令（忽略未知 id，不做补齐） */
+  commands.pick = function (ids) {
+    var out = [];
+    (ids || []).forEach(function (id) {
+      var c = BY_ID[id];
+      if (c) out.push(c);
+    });
+    return out;
+  };
+
   /* 按给定顺序返回命令对象列表（忽略未知 id，补齐缺失的命令） */
   commands.resolve = function (order) {
     var seen = {};
