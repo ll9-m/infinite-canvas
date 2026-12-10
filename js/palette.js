@@ -9,6 +9,7 @@
 
   /* 画笔预设色（与原示例同色系，便于对照） */
   var COLORS = [
+    { value: '#1C1917', name: '黑色' },
     { value: '#E11D48', name: '玫红' },
     { value: '#F472B6', name: '粉红' },
     { value: '#FB923C', name: '橙' },

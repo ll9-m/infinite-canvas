@@ -248,7 +248,7 @@
       types.className = 'radial-hub-row';
       types.setAttribute('role', 'group');
       types.setAttribute('aria-label', '笔型');
-      [['hard', '硬笔'], ['brush', '毛笔'], ['highlighter', '荧光笔'], ['straight', '曲线转直线'], ['standard', '手写转标准']].forEach(function (o) {
+      [['hard', '硬笔'], ['brush', '毛笔'], ['highlighter', '荧光笔'], ['straight', '曲线转直线']].forEach(function (o) {
         var b = document.createElement('button');
         b.type = 'button';
         b.className = 'radial-hub-pill';

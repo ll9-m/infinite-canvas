@@ -617,7 +617,7 @@
 
       var facBtn = document.createElement('button');
       facBtn.type = 'button';
-      facBtn.className = 'tb-btn tb-btn-text';
+      facBtn.className = 'tb-btn tb-btn-text is-danger';
       facBtn.textContent = '恢复出厂设置';
       facBtn.title = '删除所有草稿与全部设置，回到初始状态（不可撤销）';
       facBtn.addEventListener('click', function () {

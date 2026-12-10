@@ -26,17 +26,6 @@
 
   var pointerId = null;
 
-  /* 形状类型的中文名（用于识别提示） */
-  function shapeLabel(kind) {
-    switch (kind) {
-      case 'line': return '直线';
-      case 'rect': return '矩形';
-      case 'ellipse': return '椭圆';
-      case 'triangle': return '三角形';
-      default: return '形状';
-    }
-  }
-
   tools.init = function (canvasEl) {
     canvas = canvasEl;
 
@@ -411,26 +400,15 @@
     if (mode === 'draw') {
       App.render.pending = null;
       if (drawElement.type === 'ink') {
-        var simplified = App.simplifyPoints(drawPoints, 0.6);
-        drawElement.points = simplified.length ? simplified : drawPoints;
+        if (drawElement.penType === 'straight' && App.model.polylinePoints) {
+          /* 「曲线转直线」：把笔迹折线化 —— 保留转角，每段拉成直线。
+             手画的正方形会变成 4 条直边，而不是原来的圆弧轨迹。 */
+          drawElement.points = App.model.polylinePoints(drawPoints);
+        } else {
+          var simplified = App.simplifyPoints(drawPoints, 0.6);
+          drawElement.points = simplified.length ? simplified : drawPoints;
+        }
         if (drawElement.points.length) {
-          /* 「手写转标准」笔型：试图识别，识别出来就用标准对象替代原笔迹 */
-          if (drawElement.penType === 'standard' && App.handwriting) {
-            var std = App.handwriting.toElement(drawElement.points, {
-              color: drawElement.color,
-              width: drawElement.width
-            });
-            if (std) {
-              App.addElement(std);
-              App.toast(std.type === 'text'
-                ? '已识别为字符 「' + std.text + '」'
-                : '已识别为' + shapeLabel(std.kind));
-              drawElement = null;
-              drawPoints = [];
-              return;
-            }
-            App.toast('未识别出标准图形，保留原笔迹');
-          }
           App.addElement(drawElement);
         }
       } else if (drawElement.type === 'shape') {

@@ -777,6 +777,37 @@ body.has-modal {
   padding-top: var(--space-3);
 }
 
+/* 设置面板里的按钮：顶栏的 .tb-btn 默认透明背景，落到面板里就看不见了，
+   这里补上边框与底色，让按钮独立于面板背景 */
+.set-item-body .tb-btn-text {
+  border-color: var(--color-border-strong);
+  background: var(--color-card);
+  color: var(--color-text);
+}
+
+.set-item-body .tb-btn-text:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-card-hover);
+  color: var(--color-text);
+}
+
+/* 设置面板里的操作按钮并排，不要挤在一起 */
+.set-item-body .tb-btn-text + .tb-btn-text {
+  margin-top: var(--space-2);
+}
+
+/* 危险操作（如恢复出厂设置）用红色描边强调 */
+.set-item-body .tb-btn-text.is-danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+  background: transparent;
+}
+
+.set-item-body .tb-btn-text.is-danger:hover:not(:disabled) {
+  background: var(--color-danger);
+  color: #fff;
+}
+
 /* 垂直排列的单选项 */
 .set-options {
   display: flex;

@@ -435,6 +435,34 @@
 
   /* ---------- 笔迹点列简化（Ramer–Douglas–Peucker） ---------- */
 
+  /* ---------- 笔迹折线化（「曲线转直线」） ----------
+
+     目标：把手绘曲线变成「连续的直线段」，同时保留转折：
+       - 手画正方形 → 4 条笔直的边（角点偏离远大于边缘抖动，会被保留）
+       - 手画圆形   → 简化成多边形，形状不变
+       - 一条曲线   → 起点到终点拉成一条直线
+     做法：Ramer–Douglas–Peucker 简化挑出关键顶点，直接作为笔迹点列。
+     渲染时按折线连接，关键顶点之间自然是直线。 */
+  model.polylinePoints = function (points, tolerance) {
+    if (!points || points.length < 3) return (points || []).slice();
+
+    var xs = points.map(function (p) { return p.x; });
+    var ys = points.map(function (p) { return p.y; });
+    var w = Math.max.apply(null, xs) - Math.min.apply(null, xs);
+    var h = Math.max.apply(null, ys) - Math.min.apply(null, ys);
+    var size = Math.max(w, h);
+    if (size < 1e-6) return points.slice();
+
+    /* 容差：随笔迹尺寸缩放，并设上下限 ——
+       下限要大于手抖（几个像素），上限要保证角点不会被削掉 */
+    var tol = tolerance == null ? size * 0.035 : tolerance;
+    tol = Math.max(1.2, Math.min(tol, size * 0.12));
+
+    var key = model.simplifyPoints(points, tol);
+    if (!key || key.length < 2) return points.slice();
+    return key;
+  };
+
   model.simplifyPoints = function (points, tolerance) {
     if (!points || points.length < 3) return points || [];
     var tol = tolerance == null ? 0.6 : tolerance;
