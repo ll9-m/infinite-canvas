@@ -12,35 +12,10 @@
     App.toast('已新建草稿');
   }
 
-  /* 新建草稿：若当前草稿有内容且尚未导出，先询问是否保存 */
+  /* 新建草稿：草稿库会保留旧草稿，因此直接新建即可。
+     与草稿库里的「新建草稿」按钮行为完全一致。 */
   function requestNewDocument() {
-    var doc = App.state.doc;
-    var hasContent = doc.pages.some(function (p) {
-      return p.elements && p.elements.length > 0;
-    });
-    if (!hasContent) {
-      newDocument();
-      return;
-    }
-    App.dialog.choose({
-      title: '新建草稿',
-      message: '当前草稿有内容。是否先导出一份 JSON 备份，再新建一个空白草稿？（原草稿会保留在草稿库中）',
-      actions: [
-        { label: '保存并新建', primary: true, value: 'save' },
-        { label: '直接新建', value: 'discard' },
-        { label: '取消', value: 'cancel' }
-      ]
-    }).then(function (choice) {
-      if (choice === 'save') {
-        App.exporter.exportJSON();
-        App.toast('已导出当前草稿，正在新建…');
-        setTimeout(function () {
-          newDocument();
-        }, 350);
-      } else if (choice === 'discard') {
-        newDocument();
-      }
-    });
+    newDocument();
   }
 
   /* 导入草稿 JSON（支持多文件）：

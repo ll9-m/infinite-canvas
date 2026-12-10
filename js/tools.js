@@ -15,6 +15,7 @@
   var dragStart = null;   /* 世界坐标起点 */
   var dragCurrent = null;
   var dragOrigin = null;  /* {box, positions} */
+  var dragOriginBox = null; /* 拖拽起点的包围盒（吸附计算基准） */
   var dragMoved = false;
 
   var marqueeStart = null;
@@ -246,6 +247,8 @@
       dragCurrent = wp;
       dragMoved = false;
       dragOrigin = App.capturePositions(state.selection);
+      var mpage = App.model.currentPage(state.doc, state.currentPageId);
+      dragOriginBox = App.model.boundsOf(mpage, state.selection);
       e.preventDefault();
       return;
     }
@@ -289,10 +292,18 @@
         }
       } else if (drawElement.type === 'shape') {
         dragCurrent = wp;
-        drawElement.x = Math.min(dragStart.x, wp.x);
-        drawElement.y = Math.min(dragStart.y, wp.y);
-        drawElement.w = Math.abs(wp.x - dragStart.x);
-        drawElement.h = Math.abs(wp.y - dragStart.y);
+        if (drawElement.kind === 'line') {
+          /* 直线要保留方向：允许任意方向（左上→右下、右上→左下…） */
+          drawElement.x = dragStart.x;
+          drawElement.y = dragStart.y;
+          drawElement.w = wp.x - dragStart.x;
+          drawElement.h = wp.y - dragStart.y;
+        } else {
+          drawElement.x = Math.min(dragStart.x, wp.x);
+          drawElement.y = Math.min(dragStart.y, wp.y);
+          drawElement.w = Math.abs(wp.x - dragStart.x);
+          drawElement.h = Math.abs(wp.y - dragStart.y);
+        }
       } else if (drawElement.type === 'connector') {
         dragCurrent = wp;
         drawElement.x2 = wp.x;
@@ -308,8 +319,10 @@
       if (!dragMoved && Math.hypot(rawDx, rawDy) * App.viewport.scale < 3) return;
       dragMoved = true;
 
-      var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
-      var box = App.model.boundsOf(page, App.state.selection);
+      /* 吸附必须以「拖拽起点」为基准计算：
+         若用当前包围盒（已含上一帧的吸附位移）叠加，会造成来回抖动 */
+      var curPage = App.model.currentPage(App.state.doc, App.state.currentPageId);
+      var box = dragOriginBox || App.model.boundsOf(curPage, App.state.selection);
       if (!box) return;
 
       var movingBox = {
@@ -481,6 +494,7 @@
     } else if (mode === 'move' && dragOrigin) {
       App.restorePositions(App.state.selection, dragOrigin);
       dragOrigin = null;
+      dragOriginBox = null;
     } else if (mode === 'resize' && resizeOrigin) {
       App.restorePositions(App.state.selection, resizeOrigin.positions);
       resizeOrigin = null;

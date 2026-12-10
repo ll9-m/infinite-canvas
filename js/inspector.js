@@ -144,6 +144,15 @@
     html += '<div class="insp-field"><label for="insp-h">H</label><input id="insp-h" type="number" step="1" min="8" value="' +
       Math.round(box.h) + '"></div>';
     html += '</div>';
+    /* 图层：仅单选时可调 */
+    if (single) {
+      var maxLayer = App.model.maxLayer(page);
+      html += '<div class="insp-row">';
+      html += '<div class="insp-field"><label for="insp-layer">图层</label><input id="insp-layer" type="number" step="1" min="0" max="' +
+        maxLayer + '" value="' + Math.round(single.layer || 0) + '"></div>';
+      html += '</div>';
+    }
+
     /* 旋转：仅当选中的对象可旋转时显示 */
     var rotatable = ids.some(function (id) {
       var e = App.model.findInPage(page, id);
@@ -341,6 +350,39 @@
           applyAngle();
           angleInput.blur();
         }
+      });
+    }
+
+    var layerInput = App.$('insp-layer');
+    if (layerInput && single) {
+      function applyLayer() {
+        var v = parseInt(layerInput.value, 10);
+        if (!isFinite(v)) return;
+        var pg = App.currentPage();
+        var el = App.model.findInPage(pg, single.id);
+        if (!el) return;
+        var max = App.model.maxLayer(pg);
+        v = Math.max(0, Math.min(max, v));
+        if ((el.layer || 0) === v) { layerInput.value = String(v); return; }
+        var origin = App.capturePositions([single.id]);
+        el.layer = v;
+        var final = App.capturePositions([single.id]);
+        App.history.execute({
+          label: '调整图层',
+          apply: function () {
+            App.restorePositions([single.id], final);
+          },
+          revert: function () {
+            App.restorePositions([single.id], origin);
+          }
+        });
+        App.onDocumentChanged();
+        if (App.syncInspector) App.syncInspector(true);
+      }
+      layerInput.addEventListener('change', applyLayer);
+      layerInput.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); applyLayer(); layerInput.blur(); }
       });
     }
 

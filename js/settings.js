@@ -283,153 +283,54 @@
     return (settings.get('zoomMin') || 5) + '% – ' + (settings.get('zoomMax') || 800) + '%';
   }
 
-  function buildZoomPref() {
-    var frag = document.createDocumentFragment();
 
-    frag.appendChild(item('zoom', '缩放范围', zoomLabel(), function (body) {
-      var wrap = document.createElement('div');
-      wrap.className = 'set-inline set-inline-zoom';
-
-      var minBox = document.createElement('label');
-      minBox.className = 'set-field';
-      var minText = document.createElement('span');
-      minText.textContent = '最小';
-      var minIn = document.createElement('input');
-      minIn.type = 'number';
-      minIn.className = 'set-number';
-      minIn.min = '1';
-      minIn.max = '100';
-      minIn.step = '1';
-      minIn.value = String(settings.get('zoomMin') || 5);
-      minIn.setAttribute('aria-label', '最小缩放百分比');
-      minBox.appendChild(minText);
-      minBox.appendChild(minIn);
-
-      var maxBox = document.createElement('label');
-      maxBox.className = 'set-field';
-      var maxText = document.createElement('span');
-      maxText.textContent = '最大';
-      var maxIn = document.createElement('input');
-      maxIn.type = 'number';
-      maxIn.className = 'set-number';
-      maxIn.min = '100';
-      maxIn.max = '8000';
-      maxIn.step = '10';
-      maxIn.value = String(settings.get('zoomMax') || 800);
-      maxIn.setAttribute('aria-label', '最大缩放百分比');
-      maxBox.appendChild(maxText);
-      maxBox.appendChild(maxIn);
-
-      wrap.appendChild(minBox);
-      wrap.appendChild(maxBox);
-      body.appendChild(wrap);
-
-      function commit() {
-        var lo = parseInt(minIn.value, 10);
-        var hi = parseInt(maxIn.value, 10);
-        if (!isFinite(lo) || !isFinite(hi)) return;
-        lo = Math.max(1, Math.min(100, lo));
-        hi = Math.max(lo + 1, Math.min(8000, hi));
-        minIn.value = String(lo);
-        maxIn.value = String(hi);
-        settings.set('zoomMin', lo);
-        settings.set('zoomMax', hi);
-        if (App.applyZoomLimits) App.applyZoomLimits();
-        setItemValue('zoom', zoomLabel());
-      }
-      minIn.addEventListener('change', commit);
-      maxIn.addEventListener('change', commit);
-
-      var tip = document.createElement('p');
-      tip.className = 'set-hint';
-      tip.textContent = '画布缩放的上下限。滚轮缩放、+/- 快捷键、状态栏百分比输入都会受此范围约束；超出范围时自动夹回区间内。';
-      body.appendChild(tip);
-    }));
-
-    return frag;
+  function subGroup(label, node, hint) {
+    var wrap = document.createElement('div');
+    wrap.className = 'set-sub';
+    var title = document.createElement('div');
+    title.className = 'set-sub-title';
+    title.textContent = label;
+    wrap.appendChild(title);
+    if (node) wrap.appendChild(node);
+    if (hint) {
+      var h = document.createElement('p');
+      h.className = 'set-hint';
+      h.textContent = hint;
+      wrap.appendChild(h);
+    }
+    return wrap;
   }
 
-  function buildAppearance() {
+  /* ---------- ① 外观与视图 ---------- */
+
+  function buildViewPref() {
     var frag = document.createDocumentFragment();
 
-    /* ① 主题 */
-    frag.appendChild(item('theme', '主题', themeLabel(settings.get('theme')), function (body) {
-      body.appendChild(radioGroup('设置-主题', [
+    frag.appendChild(item('view', '外观与视图', viewLabel(), function (body) {
+      var themeBox = document.createElement('div');
+      themeBox.appendChild(radioGroup('设置-主题', [
         { value: 'dark', label: '深色', hint: '适合暗光环境与投影演示' },
         { value: 'light', label: '浅色', hint: '适合明亮教室与打印' },
         { value: 'system', label: '跟随系统', hint: '随操作系统的深浅色设置自动切换' }
       ], settings.get('theme'), function (v) {
         settings.set('theme', v);
         settings.applyTheme();
-        setItemValue('theme', themeLabel(v));
+        setItemValue('view', viewLabel());
       }));
-    }));
+      body.appendChild(subGroup('主题', themeBox));
 
-    /* ② 工具栏样式 */
-    frag.appendChild(item('toolbar', '工具栏样式', toolbarLabel(settings.get('toolbarStyle')), function (body) {
-      body.appendChild(radioGroup('设置-工具栏', [
+      var tbBox = document.createElement('div');
+      tbBox.appendChild(radioGroup('设置-工具栏', [
         { value: 'bar', label: '长条工具栏', hint: '顶部横排的 3D 色片工具条' },
         { value: 'disc', label: '圆盘工具栏', hint: '在鼠标处展开的环形菜单，滚轮切换目录' }
       ], settings.get('toolbarStyle'), function (v) {
         settings.set('toolbarStyle', v);
         settings.applyToolbarStyle();
-        setItemValue('toolbar', toolbarLabel(v));
+        setItemValue('view', viewLabel());
       }));
-    }));
+      body.appendChild(subGroup('工具栏样式', tbBox));
 
-    /* ③ 自动保存（工具栏中没有对应按钮，不重复） */
-    frag.appendChild(buildZoomPref());
-
-    frag.appendChild(item('autosave', '自动保存', settings.get('autoSave') ? '开启' : '关闭', function (body) {
-      body.appendChild(toggleRow('保存草稿到本地', settings.get('autoSave'), function (v) {
-        settings.set('autoSave', v);
-        setItemValue('autosave', v ? '开启' : '关闭');
-      }, '关闭后需手动导出 JSON 才会保留内容'));
-    }));
-
-    /* ④ 撤销步数上限（工具栏中没有对应按钮，不重复） */
-    frag.appendChild(item('undo', '撤销步数上限', settings.get('undoLimit') + ' 步', function (body) {
-      var wrap = document.createElement('div');
-      wrap.className = 'set-inline';
-
-      var input = document.createElement('input');
-      input.type = 'number';
-      input.className = 'set-number';
-      input.min = '10';
-      input.max = '1000';
-      input.step = '10';
-      input.value = String(settings.get('undoLimit'));
-      input.setAttribute('aria-label', '撤销步数上限');
-
-      var unit = document.createElement('span');
-      unit.className = 'set-value';
-      unit.textContent = '步';
-
-      function commit() {
-        var v = parseInt(input.value, 10);
-        if (!isFinite(v)) return;
-        settings.set('undoLimit', v);
-        if (App.history) App.history.setLimit(v);
-        setItemValue('undo', App.history.MAX + ' 步');
-      }
-      input.addEventListener('change', commit);
-      input.addEventListener('keydown', function (e) {
-        e.stopPropagation();
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          commit();
-          input.blur();
-        }
-      });
-
-      wrap.appendChild(input);
-      wrap.appendChild(unit);
-      body.appendChild(wrap);
-
-      var tip = document.createElement('p');
-      tip.className = 'set-hint';
-      tip.textContent = '可撤销的操作数量上限，数值越大占用内存越多。';
-      body.appendChild(tip);
+      body.appendChild(subGroup('缩放范围', buildZoomControls(), '画布缩放的上下限：滚轮、+/-、百分比输入都受其约束。'));
     }));
 
     return frag;
@@ -443,13 +344,206 @@
     return v === 'disc' ? '圆盘工具栏' : '长条工具栏';
   }
 
+  function viewLabel() {
+    return themeLabel(settings.get('theme')) + ' · ' + toolbarLabel(settings.get('toolbarStyle'));
+  }
+
+  /* 缩放范围控件（不再单独成卡） */
+  function buildZoomControls() {
+    var wrap = document.createElement('div');
+    wrap.className = 'set-inline set-inline-zoom';
+
+    var minBox = document.createElement('label');
+    minBox.className = 'set-field';
+    var minText = document.createElement('span');
+    minText.textContent = '最小';
+    var minIn = document.createElement('input');
+    minIn.type = 'number';
+    minIn.className = 'set-number';
+    minIn.min = '1';
+    minIn.max = '100';
+    minIn.step = '1';
+    minIn.value = String(settings.get('zoomMin') || 5);
+    minIn.setAttribute('aria-label', '最小缩放百分比');
+    minBox.appendChild(minText);
+    minBox.appendChild(minIn);
+
+    var maxBox = document.createElement('label');
+    maxBox.className = 'set-field';
+    var maxText = document.createElement('span');
+    maxText.textContent = '最大';
+    var maxIn = document.createElement('input');
+    maxIn.type = 'number';
+    maxIn.className = 'set-number';
+    maxIn.min = '100';
+    maxIn.max = '8000';
+    maxIn.step = '10';
+    maxIn.value = String(settings.get('zoomMax') || 800);
+    maxIn.setAttribute('aria-label', '最大缩放百分比');
+    maxBox.appendChild(maxText);
+    maxBox.appendChild(maxIn);
+
+    wrap.appendChild(minBox);
+    wrap.appendChild(maxBox);
+
+    function commit() {
+      var lo = parseInt(minIn.value, 10);
+      var hi = parseInt(maxIn.value, 10);
+      if (!isFinite(lo) || !isFinite(hi)) return;
+      lo = Math.max(1, Math.min(100, lo));
+      hi = Math.max(lo + 1, Math.min(8000, hi));
+      minIn.value = String(lo);
+      maxIn.value = String(hi);
+      settings.set('zoomMin', lo);
+      settings.set('zoomMax', hi);
+      if (App.applyZoomLimits) App.applyZoomLimits();
+    }
+    minIn.addEventListener('change', commit);
+    maxIn.addEventListener('change', commit);
+    minIn.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); commit(); minIn.blur(); }
+    });
+    maxIn.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); commit(); maxIn.blur(); }
+    });
+
+    return wrap;
+  }
+
+  /* ---------- ② 编辑与保存 ---------- */
+
+  function buildEditPref() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('edit', '编辑与保存', editLabel(), function (body) {
+      var autoBox = document.createElement('div');
+      autoBox.appendChild(toggleRow('保存草稿到本地', settings.get('autoSave'), function (v) {
+        settings.set('autoSave', v);
+        setItemValue('edit', editLabel());
+      }, '关闭后需手动导出 JSON 才会保留内容'));
+      body.appendChild(subGroup('自动保存', autoBox));
+
+      var undoBox = document.createElement('div');
+      undoBox.className = 'set-inline';
+      var input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'set-number';
+      input.min = '10';
+      input.max = '1000';
+      input.step = '10';
+      input.value = String(settings.get('undoLimit'));
+      input.setAttribute('aria-label', '撤销步数上限');
+      var unit = document.createElement('span');
+      unit.className = 'set-value';
+      unit.textContent = '步';
+      undoBox.appendChild(input);
+      undoBox.appendChild(unit);
+      function commit() {
+        var v = parseInt(input.value, 10);
+        if (!isFinite(v)) return;
+        settings.set('undoLimit', v);
+        if (App.history) App.history.setLimit(v);
+        setItemValue('edit', editLabel());
+      }
+      input.addEventListener('change', commit);
+      input.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+          input.blur();
+        }
+      });
+      body.appendChild(subGroup('撤销步数上限', undoBox, '可撤销的操作数量上限，数值越大占用内存越多。'));
+    }));
+
+    return frag;
+  }
+
+  function editLabel() {
+    return (settings.get('autoSave') ? '自动保存' : '手动保存') + ' · ' + (settings.get('undoLimit') || 200) + ' 步';
+  }
+
+  /* ---------- ③ 画布显示 ---------- */
+
+  /* 参与「绘制后自动选中」的工具 */
+  var DRAW_TOOLS = [
+    { id: 'pen', label: '画笔' },
+    { id: 'shape', label: '形状' },
+    { id: 'text', label: '文本' },
+    { id: 'note', label: '便签' },
+    { id: 'connector', label: '连线' },
+    { id: 'image', label: '图片' },
+    { id: 'mindNode', label: '思维导图' }
+  ];
+
+  function buildCanvasPref() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('canvas', '画布显示', canvasLabel(), function (body) {
+      var inspBox = document.createElement('div');
+      inspBox.appendChild(toggleRow('选中时自动展开属性面板', settings.get('inspectorAutoOpen'), function (v) {
+        settings.set('inspectorAutoOpen', v);
+        setItemValue('canvas', canvasLabel());
+        if (App.onInspectorPrefChanged) App.onInspectorPrefChanged();
+      }, '关闭后不再自动弹出，可用状态栏右侧的「属性」按钮手动打开'));
+      body.appendChild(subGroup('属性面板', inspBox));
+
+      var selBox = document.createElement('div');
+      selBox.appendChild(toggleRow('绘制后自动选中对象', settings.get('autoSelect'), function (v) {
+        settings.set('autoSelect', v);
+        setItemValue('canvas', canvasLabel());
+      }, '关闭后画完一笔不会自动出现选中框'));
+      selBox.appendChild(toggleRow('显示选中框与手柄', settings.get('selectionBox') !== 'off', function (v) {
+        settings.set('selectionBox', v ? 'always' : 'off');
+        setItemValue('canvas', canvasLabel());
+        if (App.render) App.render.request();
+      }, '关闭后隐藏选中对象的方框与缩放手柄（对象仍可操作）'));
+      body.appendChild(subGroup('选中与显示', selBox));
+
+      /* 按工具细分 */
+      var sub = document.createElement('div');
+      var map = settings.get('autoSelectTools') || {};
+      DRAW_TOOLS.forEach(function (t) {
+        var wrap = document.createElement('label');
+        wrap.className = 'set-check';
+        var input2 = document.createElement('input');
+        input2.type = 'checkbox';
+        input2.checked = map[t.id] !== false;
+        input2.setAttribute('aria-label', t.label + ' 绘制后自动选中');
+        input2.addEventListener('change', function () {
+          var next = Object.assign({}, settings.get('autoSelectTools') || {});
+          next[t.id] = input2.checked;
+          settings.set('autoSelectTools', next);
+        });
+        var text = document.createElement('span');
+        text.textContent = t.label;
+        wrap.appendChild(input2);
+        wrap.appendChild(text);
+        sub.appendChild(wrap);
+      });
+      body.appendChild(subGroup('按工具自动选中', sub, '在总开关打开的前提下，勾选的工具画完后会自动选中；取消勾选的工具保持画布干净。'));
+    }));
+
+    return frag;
+  }
+
+  function canvasLabel() {
+    if (!settings.get('autoSelect') && settings.get('selectionBox') === 'off') return '全部隐藏';
+    if (!settings.get('autoSelect')) return '不自动选中';
+    if (settings.get('selectionBox') === 'off') return '不画选中框';
+    return '默认';
+  }
+
   function buildAbout() {
     var frag = document.createDocumentFragment();
 
     frag.appendChild(item('about', '关于无限画布', 'v' + App.VERSION, function (body) {
       var desc = document.createElement('p');
       desc.className = 'set-about-desc';
-      desc.textContent = '无限画布 —— 一个零构建、零依赖、可离线运行的 Web 板书原型。画布可无限延展，草稿数量与每页页数均不设上限，支持思维导图、SVG 矢量导入导出与圆盘工具栏。';
+      desc.textContent = '零构建、零依赖、可离线运行的 Web 板书工具。画布无限延展，草稿与页数均不设上限。';
       body.appendChild(desc);
 
       var feats = document.createElement('div');
@@ -467,12 +561,12 @@
 
       var tech = document.createElement('p');
       tech.className = 'set-about-line';
-      tech.textContent = '原生 JavaScript + Canvas 2D，无框架、无打包、无外部网络请求，双击 index.html 即可离线使用。';
+      tech.textContent = '原生 JavaScript + Canvas 2D，无框架、无打包、无外部请求。';
       body.appendChild(tech);
 
       var shortcut = document.createElement('p');
       shortcut.className = 'set-hint';
-      shortcut.textContent = '快捷键：V 选择 / P 画笔 / T 文本 / N 便签 / S 形状 / C 连线 / I 图片 / M 思维导图；方向键平移或移动选中对象；+/- 缩放；Ctrl+Z 撤销。圆盘工具栏下按 Tab 可在鼠标处展开，滚轮切换目录。';
+      shortcut.textContent = '快捷键：V 选择 / P 画笔 / T 文本 / N 便签 / S 形状 / C 连线 / I 图片 / M 思维导图；Tab 唤起圆盘工具栏；Ctrl+Z 撤销。';
       body.appendChild(shortcut);
     }));
 
@@ -702,103 +796,6 @@
     return frag;
   }
 
-  /* ---------- 属性面板 / 选中显示 ---------- */
-
-  /* 参与「绘制后自动选中」的工具 */
-  var DRAW_TOOLS = [
-    { id: 'pen', label: '画笔' },
-    { id: 'shape', label: '形状' },
-    { id: 'text', label: '文本' },
-    { id: 'note', label: '便签' },
-    { id: 'connector', label: '连线' },
-    { id: 'image', label: '图片' },
-    { id: 'mindNode', label: '思维导图' }
-  ];
-
-  function buildInspectorPref() {
-    var frag = document.createDocumentFragment();
-
-    frag.appendChild(item('inspector', '属性面板', inspectorLabel(), function (body) {
-      body.appendChild(toggleRow('选中时自动展开', settings.get('inspectorAutoOpen'), function (v) {
-        settings.set('inspectorAutoOpen', v);
-        setItemValue('inspector', inspectorLabel());
-        if (App.onInspectorPrefChanged) App.onInspectorPrefChanged();
-      }, '关闭后不再自动弹出，可用状态栏右侧的「属性」按钮手动打开'));
-
-      var tip = document.createElement('p');
-      tip.className = 'set-hint';
-      tip.textContent = '属性面板显示选中对象的坐标、尺寸、层级与常用操作。关闭自动展开后画布更干净，需要时点状态栏的「属性」查看。';
-      body.appendChild(tip);
-    }));
-
-    return frag;
-  }
-
-  function inspectorLabel() {
-    return settings.get('inspectorAutoOpen') ? '自动展开' : '手动展开';
-  }
-
-  function buildSelectionPref() {
-    var frag = document.createDocumentFragment();
-
-    frag.appendChild(item('selection', '选中与显示', selectionLabel(), function (body) {
-      body.appendChild(toggleRow('绘制后自动选中对象', settings.get('autoSelect'), function (v) {
-        settings.set('autoSelect', v);
-        setItemValue('selection', selectionLabel());
-      }, '关闭后画完一笔不会自动出现选中框'));
-
-      body.appendChild(toggleRow('显示选中框与手柄', settings.get('selectionBox') !== 'off', function (v) {
-        settings.set('selectionBox', v ? 'always' : 'off');
-        if (App.render) App.render.request();
-      }, '关闭后隐藏选中对象的方框与缩放手柄（对象仍可操作）'));
-
-      /* 按工具细分 */
-      var sub = document.createElement('div');
-      sub.className = 'set-sub';
-      var subTitle = document.createElement('div');
-      subTitle.className = 'set-sub-title';
-      subTitle.textContent = '按工具自动选中';
-      sub.appendChild(subTitle);
-
-      var map = settings.get('autoSelectTools') || {};
-      DRAW_TOOLS.forEach(function (t) {
-        var wrap = document.createElement('label');
-        wrap.className = 'set-check';
-        var input = document.createElement('input');
-        input.type = 'checkbox';
-        input.checked = map[t.id] !== false;
-        input.setAttribute('aria-label', t.label + ' 绘制后自动选中');
-        input.addEventListener('change', function () {
-          var next = Object.assign({}, settings.get('autoSelectTools') || {});
-          next[t.id] = input.checked;
-          settings.set('autoSelectTools', next);
-        });
-        var text = document.createElement('span');
-        text.textContent = t.label;
-        wrap.appendChild(input);
-        wrap.appendChild(text);
-        sub.appendChild(wrap);
-      });
-
-      var tip2 = document.createElement('p');
-      tip2.className = 'set-hint';
-      tip2.textContent = '在总开关打开的前提下，勾选的工具画完后会自动选中；取消勾选的工具保持画布干净。';
-      sub.appendChild(tip2);
-      body.appendChild(sub);
-    }));
-
-    return frag;
-  }
-
-  function selectionLabel() {
-    var on = settings.get('autoSelect');
-    var box = settings.get('selectionBox') !== 'off';
-    if (!on && !box) return '全部隐藏';
-    if (!on) return '不自动选中';
-    if (!box) return '不画选中框';
-    return '默认';
-  }
-
   /* ---------- 存储 ---------- */
 
   function storageModeLabel() {
@@ -943,12 +940,6 @@
     return frag;
   }
 
-  var BUILDERS = {
-    appearance: buildAppearance,
-    order: buildOrder,
-    about: buildAbout
-  };
-
   /* 构建面板：所有区块纵向排列，互不嵌套 */
   function buildPanel() {
     var wrap = document.createElement('div');
@@ -964,9 +955,9 @@
     tip.textContent = '点击各项标题展开或折叠。';
     content.appendChild(tip);
 
-    content.appendChild(buildAppearance());
-    content.appendChild(buildInspectorPref());
-    content.appendChild(buildSelectionPref());
+    content.appendChild(buildViewPref());
+    content.appendChild(buildEditPref());
+    content.appendChild(buildCanvasPref());
     content.appendChild(buildStoragePref());
     content.appendChild(buildAppPref());
     content.appendChild(buildOrder());

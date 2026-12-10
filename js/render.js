@@ -144,7 +144,8 @@
       -vp.offsetX * vp.scale * dpr, -vp.offsetY * vp.scale * dpr
     );
 
-    var elements = page.elements;
+    /* 按图层顺序绘制（层号小的在下），与覆盖层保持一致 */
+    var elements = App.model.sortedElements(page);
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
       if (DOM_TYPES[el.type]) continue;
@@ -174,8 +175,10 @@
     c.save();
     c.translate(offsetX * scale, offsetY * scale);
     c.scale(scale, scale);
-    for (var i = 0; i < page.elements.length; i++) {
-      render.drawElement(c, page.elements[i]);
+    /* 按图层顺序绘制（层号小的在下） */
+    var ordered = App.model.sortedElements(page);
+    for (var i = 0; i < ordered.length; i++) {
+      render.drawElement(c, ordered[i]);
     }
     c.restore();
   };
@@ -263,7 +266,7 @@
   };
 
   /* 笔迹：Catmull-Rom → 三次贝塞尔 */
-  function inkPath(c, pts) {
+  function inkPath(c, pts, el) {
     if (!pts || pts.length === 0) return false;
     c.beginPath();
     if (pts.length === 1) {
@@ -277,6 +280,11 @@
       return true;
     }
     c.moveTo(pts[0].x, pts[0].y);
+    /* 「曲线转直线」笔型：跳过贝塞尔平滑，直接折线连接 */
+    if (el && el.penType === 'straight') {
+      for (var si = 1; si < pts.length; si++) c.lineTo(pts[si].x, pts[si].y);
+      return true;
+    }
     for (var i = 0; i < pts.length - 1; i++) {
       var p0 = pts[i - 1] || pts[i];
       var p1 = pts[i];
@@ -305,14 +313,14 @@
       c.globalAlpha = 0.35;
       c.lineWidth = (el.width || 4) * 3;
       c.lineCap = 'butt';
-      if (inkPath(c, pts)) c.stroke();
+      if (inkPath(c, pts, el)) c.stroke();
     } else if (el.penType === 'brush') {
       /* 毛笔：沿路径按固定包络调制宽度（非压感） */
       var base = el.width || 4;
       var total = pts.length;
       if (total < 2) {
         c.lineWidth = base;
-        if (inkPath(c, pts)) c.stroke();
+        if (inkPath(c, pts, el)) c.stroke();
       } else {
         c.fillStyle = el.color || '#7C3AED';
         for (var i = 0; i < total - 1; i++) {
@@ -328,7 +336,7 @@
       }
     } else {
       c.lineWidth = el.width || 4;
-      if (inkPath(c, pts)) c.stroke();
+      if (inkPath(c, pts, el)) c.stroke();
     }
     c.restore();
   };

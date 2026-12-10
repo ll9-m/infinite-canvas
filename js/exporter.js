@@ -60,8 +60,10 @@
 
     ctx.save();
     ctx.setTransform(scale, 0, 0, scale, -box.x * scale, -box.y * scale);
-    for (var i = 0; i < page.elements.length; i++) {
-      App.render.drawElement(ctx, page.elements[i]);
+    /* 按图层顺序导出，与画布显示保持一致 */
+    var ordered = App.model.sortedElements(page);
+    for (var i = 0; i < ordered.length; i++) {
+      App.render.drawElement(ctx, ordered[i]);
     }
     ctx.restore();
 
@@ -179,7 +181,7 @@
     parts.push('<rect x="' + r(box.x) + '" y="' + r(box.y) + '" width="' + r(box.w) + '" height="' + r(box.h) +
       '" fill="' + escapeXml(App.render.canvasBackground()) + '" />');
 
-    page.elements.forEach(function (el) {
+    App.model.sortedElements(page).forEach(function (el) {
       switch (el.type) {
         case 'ink': {
           var d = inkToPath(el);

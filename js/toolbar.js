@@ -77,6 +77,7 @@
     sel.appendChild(makeOption('hard', '硬笔'));
     sel.appendChild(makeOption('brush', '毛笔'));
     sel.appendChild(makeOption('highlighter', '荧光笔'));
+    sel.appendChild(makeOption('straight', '曲线转直线'));
     sel.value = App.state.penType;
     return sel;
   }

@@ -101,7 +101,8 @@
     var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
     if (!page) return null;
     var tol = 6 / App.viewport.scale;
-    var elements = page.elements;
+    /* 按图层顺序遍历：上层（层号大）的对象优先被命中 */
+    var elements = App.model.sortedElements(page);
     var best = null;
     var bestScore = -1;
 

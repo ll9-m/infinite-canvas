@@ -94,7 +94,8 @@
         y1: e.y1,
         x2: e.x2,
         y2: e.y2,
-        angle: e.angle || 0
+        angle: e.angle || 0,
+        layer: e.layer || 0
       };
     });
     return map;
@@ -129,6 +130,7 @@
         e.y2 = s.y2;
       }
       e.angle = s.angle || 0;
+      if (s.layer !== undefined) e.layer = s.layer;
     });
   };
 
@@ -363,7 +365,7 @@
       fontSize: 20
     });
     App.addElement(el);
-    App.editElement(App.el.id);
+    App.editElement(el.id);
   };
 
   App.createNoteAt = function (wx, wy) {
@@ -499,28 +501,10 @@
      否则创建根节点 */
   App.createMindNodeAt = function (wx, wy) {
     var page = App.currentPage();
-    var parent = null;
 
-    /* 优先：命中已有节点则作为父级 */
-    var hit = App.interaction.hitTest(wx, wy);
-    if (hit && hit.type === 'mindNode') {
-      parent = hit;
-    }
-
-    /* 其次：当前选中的是思维导图节点 */
-    if (!parent) {
-      App.state.selection.forEach(function (id) {
-        var e = App.model.findInPage(page, id);
-        if (e && e.type === 'mindNode') parent = e;
-      });
-    }
-
-    if (parent) {
-      App.createMindChild(parent.id);
-      return;
-    }
-
-    /* 无父节点：创建根节点 */
+    /* 不再自动推断父子关系：
+       子节点 / 同级节点统一由节点上的「+」按钮添加，
+       在画布上点击只创建根节点。 */
     var roots = page.elements.filter(function (e) {
       return e.type === 'mindNode' && !e.parentId;
     });
@@ -601,6 +585,9 @@
 
   /* ---------- 复制粘贴 ---------- */
 
+  /* 内部剪贴板（仅存于内存，不写入本地存储） */
+  var clipboard = [];
+
   App.copySelection = function () {
     var page = App.currentPage();
     if (!page) return;
@@ -618,6 +605,49 @@
     App.toast('已复制 ' + items.length + ' 个对象');
   };
 
+  /* 剪切：复制到剪贴板并删除原对象（可跨页） */
+  App.cutSelection = function () {
+    var page = App.currentPage();
+    if (!page) return;
+    var ids = App.state.selection.slice();
+    if (!ids.length) {
+      App.toast('没有选中对象');
+      return;
+    }
+    var items = [];
+    ids.forEach(function (id) {
+      var e = App.model.findInPage(page, id);
+      if (e) items.push(App.model.clone(e));
+    });
+    if (!items.length) return;
+    clipboard = items;
+
+    var removedEls = ids.map(function (id) {
+      return App.model.findInPage(page, id);
+    }).filter(Boolean);
+
+    /* 删除选中对象（记录到历史，可撤销） */
+    App.history.execute({
+      label: '剪切对象',
+      apply: function () {
+        removedEls.forEach(function (e) {
+          var idx = page.elements.indexOf(e);
+          if (idx >= 0) page.elements.splice(idx, 1);
+        });
+        App.state.selection = [];
+        App.onDocumentChanged();
+      },
+      revert: function () {
+        removedEls.forEach(function (e) {
+          if (page.elements.indexOf(e) < 0) page.elements.push(e);
+        });
+        App.state.selection = ids.slice();
+        App.onDocumentChanged();
+      }
+    });
+    App.toast('已剪切 ' + items.length + ' 个对象');
+  };
+
   App.pasteClipboard = function () {
     if (!clipboard || !clipboard.length) {
       App.toast('剪贴板为空');
@@ -625,6 +655,8 @@
     }
     var page = App.currentPage();
     var newIds = [];
+    /* 目标页的图层上限：超出范围的图层号收敛到最顶层 */
+    var maxLayer = App.model.maxLayer(page);
     var created = clipboard.map(function (src) {
       var copy = App.model.clone(src);
       copy.id = App.model.uid(src.type);
@@ -641,6 +673,7 @@
         copy.x2 += 16;
         copy.y2 += 16;
       }
+      copy.layer = Math.min(Math.max(copy.layer || 0, 0), maxLayer);
       newIds.push(copy.id);
       return copy;
     });

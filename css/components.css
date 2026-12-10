@@ -475,6 +475,52 @@ html[data-theme="light"] .ov-text {
   color: #fff;
   font-weight: 600;
   text-align: center;
+  /* 「+」按钮在节点外侧，不能被裁掉 */
+  overflow: visible;
+}
+
+/* 思维导图节点的文字：独立 span 承载，避免同步时覆盖「+」按钮子节点 */
+.ov-mind-text {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 思维导图节点上的「+」：右侧加子节点，下方加同级节点 */
+.ov-mind-add {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+.ov-mind-add:hover {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+
+.ov-mind-add-right {
+  right: -24px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.ov-mind-add-bottom {
+  bottom: -24px;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 /* 编辑框必须置于所有覆盖层节点之上，否则会被便签遮挡导致输入不可见 */

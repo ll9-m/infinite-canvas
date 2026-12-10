@@ -128,6 +128,7 @@
       });
     }
     el.angle = el.angle || 0;   /* 旋转角度（度），0 = 不旋转 */
+    el.layer = typeof el.layer === 'number' ? el.layer : 0;   /* 图层号：0 = 最底层 */
     return el;
   };
 
@@ -224,6 +225,15 @@
         return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
       }
       case 'shape': {
+        /* 直线：w/h 带符号，包围盒需归一化 */
+        if (el.kind === 'line') {
+          return {
+            x: Math.min(el.x, el.x + el.w),
+            y: Math.min(el.y, el.y + el.h),
+            w: Math.abs(el.w),
+            h: Math.abs(el.h)
+          };
+        }
         /* 自由路径：锚点决定形状 */
         if (el.kind === 'path' && el.points && el.points.length) {
           var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -291,6 +301,32 @@
     var cos = Math.cos(a);
     var sin = Math.sin(a);
     return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
+  };
+
+  /* 按图层排序（稳定排序：同层内保持原有先后） */
+  model.sortedElements = function (page) {
+    if (!page || !page.elements) return [];
+    return page.elements.map(function (el, i) {
+      return { el: el, i: i };
+    }).sort(function (a, b) {
+      var la = a.el.layer || 0;
+      var lb = b.el.layer || 0;
+      if (la !== lb) return la - lb;
+      return a.i - b.i;
+    }).map(function (x) {
+      return x.el;
+    });
+  };
+
+  /* 当前页的图层上限（自动计算） */
+  model.maxLayer = function (page) {
+    if (!page || !page.elements || !page.elements.length) return 0;
+    var max = 0;
+    page.elements.forEach(function (el) {
+      var l = el.layer || 0;
+      if (l > max) max = l;
+    });
+    return max;
   };
 
   model.boundsOf = function (page, ids) {

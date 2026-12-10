@@ -80,7 +80,7 @@
   --chip-tip-bg: #FEF3C7;
   --chip-tip-fg: #1C1917;
   --chip-neutral: #57534E;
-  --chip-selected: #FFFFFF;
+  --chip-selected: #A78BFA;
 
   color-scheme: dark;
 }
@@ -117,7 +117,7 @@ html[data-theme="light"] {
   --chip-tip-bg: #FEF3C7;
   --chip-tip-fg: #1C1917;
   --chip-neutral: #57534E;
-  --chip-selected: #1C1917;
+  --chip-selected: #7C3AED;
 
   color-scheme: light;
 }

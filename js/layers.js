@@ -59,13 +59,38 @@
 
     var after = order.slice();
 
+    /* 置于顶层 / 底层时同步调整图层号 */
+    var layerBefore = {};
+    var layerAfter = {};
+    ids.forEach(function (id) {
+      var el = App.model.findInPage(page, id);
+      layerBefore[id] = el ? (el.layer || 0) : 0;
+    });
+    if (mode === 'front') {
+      var topLayer = App.model.maxLayer(page) + 1;
+      ids.forEach(function (id) { layerAfter[id] = topLayer; });
+    } else if (mode === 'back') {
+      ids.forEach(function (id) { layerAfter[id] = 0; });
+    } else {
+      ids.forEach(function (id) { layerAfter[id] = layerBefore[id]; });
+    }
+
+    function applyLayers(map2) {
+      ids.forEach(function (id) {
+        var el = App.model.findInPage(page, id);
+        if (el && map2[id] !== undefined) el.layer = map2[id];
+      });
+    }
+
     App.history.execute({
       label: '调整层级',
       apply: function () {
         applyOrder(page, after);
+        applyLayers(layerAfter);
       },
       revert: function () {
         applyOrder(page, before);
+        applyLayers(layerBefore);
       }
     });
     App.onDocumentChanged();

@@ -67,6 +67,16 @@
 
   overlay.describe = describe;
 
+  /* 取出承载文字的元素：
+     普通文本 / 便签直接用节点本身；思维导图节点额外有「+」按钮子节点，
+     必须用独立 span 承载文字，否则同步时会连按钮一起清掉。 */
+  function textHolder(entry) {
+    if (!entry) return null;
+    if (entry.textEl) return entry.textEl;
+    entry.textEl = entry.el._ovTextEl || entry.el;
+    return entry.textEl;
+  }
+
   /* ---------- 节点创建 ---------- */
 
   function createNode(el) {
@@ -94,8 +104,41 @@
       node.style.background = el.color || '#7C3AED';
       node.style.fontSize = (el.fontSize || 15) + 'px';
       node.style.fontFamily = App.render.FONT_STACK;
+
+      /* 思维导图节点有「+」按钮子节点，文字必须放在独立 span 里 */
+      var mindText = document.createElement('span');
+      mindText.className = 'ov-mind-text';
+      node.appendChild(mindText);
+      node._ovTextEl = mindText;
+
+      /* 右侧「+」：添加子节点；下方「+」：添加同级节点 */
+      node.appendChild(makeMindAddButton('right', '添加子节点', function () {
+        App.createMindChild(el.id);
+      }));
+      node.appendChild(makeMindAddButton('bottom', '添加同级节点', function () {
+        App.createMindSibling(el.id);
+      }));
     }
     return node;
+  }
+
+  /* 思维导图节点的「+」按钮 */
+  function makeMindAddButton(pos, label, onClick) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ov-mind-add ov-mind-add-' + pos;
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.textContent = '+';
+    b.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      onClick();
+    });
+    b.addEventListener('pointerdown', function (e) {
+      e.stopPropagation();
+    });
+    return b;
   }
 
   function createProxy(el, box) {
@@ -121,7 +164,8 @@
 
     var vp = App.viewport;
     var seen = {};
-    var elements = page.elements;
+    /* 与画布一致：按图层顺序排列 */
+    var elements = App.model.sortedElements(page);
 
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
@@ -135,7 +179,7 @@
       if (!entry) {
         var node = isDom ? createNode(el) : createProxy(el, box);
         root.appendChild(node);
-        entry = { el: node, kind: el.type, isProxy: !isDom, lastText: null, lastW: -1 };
+        entry = { el: node, kind: el.type, isProxy: !isDom, lastText: null, lastW: -1, textEl: node._ovTextEl || null };
         nodes[el.id] = entry;
       }
 
@@ -166,7 +210,8 @@
       }
 
       if (entry.lastText !== el.text) {
-        entry.el.textContent = el.text || '';
+        var holder = textHolder(entry);
+        if (holder) holder.textContent = el.text || '';
         entry.lastText = el.text;
       }
 
@@ -254,7 +299,11 @@
 
     editor.addEventListener('keydown', function (e) {
       e.stopPropagation();
-      if (e.key === 'Enter' && !e.shiftKey) {
+      /* 便签是多行文本：回车换行、Shift+回车提交；
+         文本是单行：回车提交、Shift+回车换行 */
+      var cur = editingId ? App.model.findElement(App.state.doc, editingId) : null;
+      var isNote = !!(cur && cur.type === 'note');
+      if (e.key === 'Enter' && (isNote ? e.shiftKey : !e.shiftKey)) {
         e.preventDefault();
         commit();
       } else if (e.key === 'Escape') {
@@ -279,7 +328,8 @@
       var entry = nodes[editingId];
       if (entry) {
         entry.lastText = target.text;
-        entry.el.textContent = target.text;
+        var holder = textHolder(entry);
+        if (holder) holder.textContent = target.text;
       }
       if (typeof App.onEditorPreview === 'function') App.onEditorPreview(editingId, target.text);
     });
@@ -340,7 +390,8 @@
       var entry = nodes[id];
       if (entry) {
         entry.lastText = original;
-        entry.el.textContent = original;
+        var holder = textHolder(entry);
+        if (holder) holder.textContent = original;
       }
       if (typeof App.onEditorPreview === 'function') App.onEditorPreview(id, original);
     }

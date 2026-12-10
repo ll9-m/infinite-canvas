@@ -94,6 +94,11 @@
       App.copySelection();
       return;
     }
+    if (ctrl && (e.key === 'x' || e.key === 'X')) {
+      e.preventDefault();
+      App.cutSelection();
+      return;
+    }
     if (ctrl && (e.key === 'v' || e.key === 'V')) {
       e.preventDefault();
       App.pasteClipboard();
