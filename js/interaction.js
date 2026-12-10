@@ -64,6 +64,18 @@
         var cy = y + h / 2;
         return Math.abs(wx - cx) / (w / 2) + Math.abs(wy - cy) / (h / 2) <= 1;
       }
+      case 'path': {
+        var ppts = el.points || [];
+        if (ppts.length < 3) return false;
+        var inside = false;
+        for (var i = 0, j = ppts.length - 1; i < ppts.length; j = i++) {
+          var xi = ppts[i].x, yi = ppts[i].y, xj = ppts[j].x, yj = ppts[j].y;
+          if ((yi > wy) !== (yj > wy) && wx < ((xj - xi) * (wy - yi)) / (yj - yi + 1e-9) + xi) {
+            inside = !inside;
+          }
+        }
+        return inside;
+      }
       case 'rect':
       default:
         return wx >= x && wx <= x + w && wy >= y && wy <= y + h;
@@ -96,12 +108,14 @@
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
       var hit = false;
+      /* 旋转过的对象：先把世界坐标换算到对象自身坐标再判断 */
+      var lp = App.model.toLocal(el, wx, wy);
       switch (el.type) {
         case 'ink':
-          hit = hitInk(el, wx, wy, Math.max(tol, (el.width || 4) / 2 + 2));
+          hit = hitInk(el, lp.x, lp.y, Math.max(tol, (el.width || 4) / 2 + 2));
           break;
         case 'shape':
-          hit = hitShape(el, wx, wy);
+          hit = hitShape(el, lp.x, lp.y);
           break;
         case 'connector': {
           var p = App.render.connectorEndpoints(el, page);
@@ -109,12 +123,12 @@
           break;
         }
         case 'image':
-          hit = wx >= el.x && wx <= el.x + el.w && wy >= el.y && wy <= el.y + el.h;
+          hit = lp.x >= el.x && lp.x <= el.x + el.w && lp.y >= el.y && lp.y <= el.y + el.h;
           break;
         case 'text':
         case 'note':
         case 'mindNode':
-          hit = wx >= el.x && wx <= el.x + el.w && wy >= el.y && wy <= el.y + el.h;
+          hit = lp.x >= el.x && lp.x <= el.x + el.w && lp.y >= el.y && lp.y <= el.y + el.h;
           break;
         default:
           hit = false;
@@ -131,6 +145,14 @@
 
   /* 命中缩放手柄（屏幕坐标） */
   interaction.hitHandle = function (sx, sy) {
+    /* 旋转手柄优先 */
+    var rot = App.render.overlay.rotate;
+    if (rot) {
+      var rp = App.viewport.toScreen(rot.x, rot.y);
+      if (Math.abs(sx - rp.x) <= HANDLE_HIT_PX && Math.abs(sy - rp.y) <= HANDLE_HIT_PX) {
+        return 'rotate';
+      }
+    }
     var handles = App.render.overlay.handles;
     if (!handles || !handles.length) return null;
     for (var i = 0; i < handles.length; i++) {
@@ -147,6 +169,20 @@
 
   interaction.select = function (ids, additive) {
     var state = App.state;
+
+    /* 组合：点击组内任一成员即选中整组 */
+    if (state.group && state.group.length && !additive) {
+      var member = false;
+      ids.forEach(function (id) {
+        if (state.group.indexOf(id) >= 0) member = true;
+      });
+      if (member) {
+        state.selection = state.group.slice();
+        App.onSelectionChanged();
+        return;
+      }
+    }
+
     if (!additive) {
       state.selection = ids.slice();
     } else {
@@ -158,6 +194,13 @@
       });
       state.selection = next;
     }
+    /* 选中集合不再是整组时解散组合 */
+    if (state.group && state.group.length) {
+      var all = state.group.every(function (id) {
+        return state.selection.indexOf(id) >= 0;
+      });
+      if (!all) state.group = null;
+    }
     App.onSelectionChanged();
   };
 
@@ -165,6 +208,46 @@
     if (!App.state.selection.length) return;
     App.state.selection = [];
     App.onSelectionChanged();
+  };
+
+  /* ---------- 组合 ---------- */
+
+  /* 把当前选中的多个对象冻结成一组：之后整体移动 / 缩放 / 旋转 */
+  interaction.group = function () {
+    var ids = App.state.selection.slice();
+    if (ids.length < 2) {
+      App.toast('至少选中两个对象才能组合');
+      return false;
+    }
+    App.state.group = ids;
+    App.onSelectionChanged();
+    if (App.syncInspector) App.syncInspector(true);
+    App.toast('已组合 ' + ids.length + ' 个对象');
+    return true;
+  };
+
+  interaction.ungroup = function () {
+    if (!App.state.group) return false;
+    App.state.group = null;
+    App.onSelectionChanged();
+    if (App.syncInspector) App.syncInspector(true);
+    App.toast('已取消组合');
+    return true;
+  };
+
+  interaction.isGrouped = function () {
+    return !!(App.state.group && App.state.group.length);
+  };
+
+  /* 命中锚点（锚点编辑模式），返回索引，-1 表示没命中 */
+  interaction.hitAnchor = function (sx, sy) {
+    var anchors = App.render.overlay.anchors;
+    if (!anchors || !anchors.length) return -1;
+    for (var i = 0; i < anchors.length; i++) {
+      var p = App.viewport.toScreen(anchors[i].x, anchors[i].y);
+      if (Math.abs(sx - p.x) <= 9 && Math.abs(sy - p.y) <= 9) return i;
+    }
+    return -1;
   };
 
   /* ---------- 吸附 ---------- */

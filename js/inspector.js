@@ -62,9 +62,9 @@
   /* 仅当选中集合真的变化时才重建面板 DOM：
      拖动过程中会重复触发选中事件，若每次重建，
      输入框会失焦并触发 change，产生额外位移与历史记录。 */
-  App.syncInspector = function () {
+  App.syncInspector = function (force) {
     var sig = App.state.selection.slice().sort().join(',');
-    if (sig !== inspectorSignature) {
+    if (force || sig !== inspectorSignature) {
       inspectorSignature = sig;
       renderInspector();
     } else {
@@ -144,6 +144,17 @@
     html += '<div class="insp-field"><label for="insp-h">H</label><input id="insp-h" type="number" step="1" min="8" value="' +
       Math.round(box.h) + '"></div>';
     html += '</div>';
+    /* 旋转：仅当选中的对象可旋转时显示 */
+    var rotatable = ids.some(function (id) {
+      var e = App.model.findInPage(page, id);
+      return !!(e && App.model.canRotate(e));
+    });
+    if (rotatable) {
+      html += '<div class="insp-row">';
+      html += '<div class="insp-field"><label for="insp-angle">旋转</label><input id="insp-angle" type="number" step="1" min="-360" max="360" value="' +
+        Math.round(single ? (single.angle || 0) : 0) + '"></div>';
+      html += '</div>';
+    }
     html += '<p class="insp-meta">直接输入数值即可移动或缩放，无需拖拽。</p>';
     html += '</section>';
 
@@ -171,6 +182,26 @@
         colorValue + '"></div>';
       html += '</div></section>';
     }
+
+    /* 自由变换：锚点编辑 */
+    if (single && single.type === 'shape') {
+      html += '<section class="insp-section"><h3 class="insp-title">自由变换</h3><div class="insp-actions">';
+      if (App.state.anchorEdit === single.id) {
+        html += '<button type="button" class="insp-btn" data-insp="anchor-done">完成锚点编辑</button>';
+      } else {
+        html += '<button type="button" class="insp-btn" data-insp="anchor-edit">编辑锚点（拖圆点改形状）</button>';
+      }
+      html += '</div></section>';
+    }
+
+    /* 组合 */
+    html += '<section class="insp-section"><h3 class="insp-title">组合</h3><div class="insp-actions">';
+    if (App.interaction.isGrouped && App.interaction.isGrouped()) {
+      html += '<button type="button" class="insp-btn" data-insp="ungroup">取消组合</button>';
+    } else if (ids.length >= 2) {
+      html += '<button type="button" class="insp-btn" data-insp="group">组合这 ' + ids.length + ' 个对象</button>';
+    }
+    html += '</div></section>';
 
     html += '<section class="insp-section"><h3 class="insp-title">操作</h3><div class="insp-actions">';
     html += '<button type="button" class="insp-btn" data-insp="edit">编辑内容</button>';
@@ -208,6 +239,13 @@
       var next = String(Math.round(f[1]));
       if (input.value !== next) input.value = next;
     });
+
+    var angleInput = App.$('insp-angle');
+    if (angleInput && document.activeElement !== angleInput) {
+      var oneEl = ids.length === 1 ? App.model.findInPage(page, ids[0]) : null;
+      var nextAngle = String(Math.round(oneEl ? (oneEl.angle || 0) : 0));
+      if (angleInput.value !== nextAngle) angleInput.value = nextAngle;
+    }
 
     var meta = App.el.inspector.querySelector('.insp-meta');
     if (meta) {
@@ -288,6 +326,24 @@
       });
     });
 
+    var angleInput = App.$('insp-angle');
+    if (angleInput) {
+      function applyAngle() {
+        var v = parseFloat(angleInput.value);
+        if (!isFinite(v)) return;
+        App.setRotation(ids, v);
+      }
+      angleInput.addEventListener('change', applyAngle);
+      angleInput.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyAngle();
+          angleInput.blur();
+        }
+      });
+    }
+
     var fsInput = App.$('insp-fs');
     if (fsInput && single) {
       fsInput.addEventListener('change', function () {
@@ -335,6 +391,10 @@
         else if (action === 'dist-h') App.distributeSelection('h');
         else if (action === 'dist-v') App.distributeSelection('v');
         else if (action === 'dist-grid') App.distributeSelection('grid');
+        else if (action === 'group') App.interaction.group();
+        else if (action === 'ungroup') App.interaction.ungroup();
+        else if (action === 'anchor-edit' && single) App.editAnchors(single.id);
+        else if (action === 'anchor-done') App.exitAnchorEdit();
         else if (action === 'delete') App.deleteSelection();
         else if (action === 'edit' && single) App.editElement(single.id);
         else if (action === 'mind-child' && single) App.createMindChild(single.id);

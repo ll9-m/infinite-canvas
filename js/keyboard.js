@@ -168,6 +168,13 @@
       }
     }
 
+    /* Escape：锚点编辑模式下先退出编辑 */
+    if (e.key === 'Escape' && App.state && App.state.anchorEdit) {
+      e.preventDefault();
+      App.exitAnchorEdit();
+      return;
+    }
+
     /* Escape：取消选择 / 回到选择工具 */
     if (e.key === 'Escape') {
       App.interaction.clearSelection();

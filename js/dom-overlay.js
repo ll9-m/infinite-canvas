@@ -148,9 +148,11 @@
         continue;
       }
 
-      /* DOM 类型节点：跟随世界坐标定位 */
+      /* DOM 类型节点：跟随世界坐标定位（旋转绕自身中心） */
       var sp = vp.toScreen(el.x, el.y);
-      entry.el.style.transform = 'translate(' + sp.x + 'px,' + sp.y + 'px)';
+      entry.el.style.transform = 'translate(' + sp.x + 'px,' + sp.y + 'px)' +
+        (el.angle ? ' rotate(' + el.angle + 'deg)' : '');
+      entry.el.style.transformOrigin = '50% 50%';
       entry.el.style.width = el.w * vp.scale + 'px';
       entry.el.style.height = el.h * vp.scale + 'px';
 

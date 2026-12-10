@@ -17,7 +17,9 @@
   render.overlay = {
     marquee: null,   /* {x,y,w,h} 世界坐标 */
     guides: [],      /* [{axis:'x'|'y', pos, from, to}] */
-    handles: null    /* 选中框的 8 个手柄（屏幕坐标） */
+    handles: null,   /* 选中框的 8 个手柄（屏幕坐标） */
+    rotate: null,    /* 旋转手柄（世界坐标） */
+    anchors: []      /* 锚点编辑模式的锚点（世界坐标） */
   };
 
   /* 正在绘制中的临时元素，尚未加入文档 */
@@ -219,6 +221,19 @@
 
   render.drawElement = function (c, el, options) {
     if (!el) return;
+    /* 旋转：绕元素几何中心（不是随旋转变化的可视中心） */
+    var angle = el.angle || 0;
+    var rotated = false;
+    if (angle) {
+      var ctr = App.model.center(el);
+      if (ctr) {
+        c.save();
+        c.translate(ctr.x, ctr.y);
+        c.rotate(angle * Math.PI / 180);
+        c.translate(-ctr.x, -ctr.y);
+        rotated = true;
+      }
+    }
     switch (el.type) {
       case 'ink':
         render.drawInk(c, el);
@@ -244,6 +259,7 @@
       default:
         break;
     }
+    if (rotated) c.restore();
   };
 
   /* 笔迹：Catmull-Rom → 三次贝塞尔 */
@@ -344,6 +360,14 @@
         c.moveTo(x, y);
         c.lineTo(x + w, y + h);
         break;
+      case 'path': {
+        var pts = el.points || [];
+        if (!pts.length) break;
+        c.moveTo(pts[0].x, pts[0].y);
+        for (var pi = 1; pi < pts.length; pi++) c.lineTo(pts[pi].x, pts[pi].y);
+        c.closePath();
+        break;
+      }
       case 'rect':
       default:
         c.rect(x, y, w, h);
@@ -608,10 +632,56 @@
             c.strokeRect(h.x - hs / 2 + 0.5, h.y - hs / 2 + 0.5, hs, hs);
           });
           c.restore();
+
+          /* 单个旋转对象：描出旋转后的真实轮廓 */
+          if (sel.length === 1) {
+            var one = App.model.findInPage(page, sel[0]);
+            if (one && one.angle) {
+              var g = App.model.geomBounds(one);
+              var gc = App.model.center(one);
+              var ga = one.angle * Math.PI / 180;
+              var cs = Math.cos(ga), sn = Math.sin(ga);
+              c.save();
+              c.strokeStyle = render.selectionColor();
+              c.lineWidth = 1;
+              c.setLineDash([3, 3]);
+              c.beginPath();
+              [[g.x, g.y], [g.x + g.w, g.y], [g.x + g.w, g.y + g.h], [g.x, g.y + g.h]].forEach(function (pt, i) {
+                var dx = pt[0] - gc.x, dy = pt[1] - gc.y;
+                var rx = gc.x + dx * cs - dy * sn;
+                var ry = gc.y + dx * sn + dy * cs;
+                if (i === 0) c.moveTo(rx, ry); else c.lineTo(rx, ry);
+              });
+              c.closePath();
+              c.stroke();
+              c.restore();
+            }
+          }
+
+          /* 旋转手柄：选中框正上方 */
+          var rotW = vp.toWorld(sx + sw / 2, sy - 26 / vp.scale);
+          render.overlay.rotate = { x: rotW.x, y: rotW.y };
+          var rp = vp.toScreen(rotW.x, rotW.y);
+          c.save();
+          c.strokeStyle = render.selectionColor();
+          c.lineWidth = 1.5;
+          c.beginPath();
+          c.moveTo(sx + sw / 2, sy);
+          c.lineTo(rp.x, rp.y);
+          c.stroke();
+          c.fillStyle = '#FFFFFF';
+          c.beginPath();
+          c.arc(rp.x, rp.y, 5, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+          c.restore();
+        } else {
+          render.overlay.rotate = null;
         }
       }
     } else {
       render.overlay.handles = null;
+      render.overlay.rotate = null;
     }
 
     /* 对齐参考线 */
@@ -634,6 +704,31 @@
         c.stroke();
       });
       c.restore();
+    }
+
+    /* 锚点编辑模式：把可拖动的锚点画出来 */
+    render.overlay.anchors = [];
+    var aeId = App.state.anchorEdit;
+    if (aeId) {
+      var aePage = App.model.currentPage(state.doc, state.currentPageId);
+      var aeEl = aePage ? App.model.findInPage(aePage, aeId) : null;
+      if (aeEl && aeEl.points) {
+        render.overlay.anchors = aeEl.points.map(function (p) {
+          return { x: p.x, y: p.y };
+        });
+        c.save();
+        render.overlay.anchors.forEach(function (a) {
+          var sp = vp.toScreen(a.x, a.y);
+          c.fillStyle = '#FFFFFF';
+          c.strokeStyle = render.selectionColor();
+          c.lineWidth = 1.5;
+          c.beginPath();
+          c.arc(sp.x, sp.y, 5, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+        });
+        c.restore();
+      }
     }
 
     /* 框选矩形 */

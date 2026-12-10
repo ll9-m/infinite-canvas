@@ -17,6 +17,8 @@
   App.addElement = function (element) {
     var page = App.currentPage();
     if (!page) return;
+    /* 归一化：角度字段始终存在 */
+    if (element.angle === undefined || element.angle === null) element.angle = 0;
     App.history.execute({
       label: '添加对象',
       apply: function () {
@@ -85,10 +87,14 @@
         points: e.type === 'ink' ? e.points.map(function (p) {
           return { x: p.x, y: p.y };
         }) : null,
+        pathPoints: (e.type === 'shape' && e.kind === 'path' && e.points) ? e.points.map(function (p) {
+          return { x: p.x, y: p.y };
+        }) : null,
         x1: e.x1,
         y1: e.y1,
         x2: e.x2,
-        y2: e.y2
+        y2: e.y2,
+        angle: e.angle || 0
       };
     });
     return map;
@@ -105,6 +111,11 @@
           return { x: p.x, y: p.y };
         });
       }
+      if (s.pathPoints && e.points) {
+        e.points = s.pathPoints.map(function (p) {
+          return { x: p.x, y: p.y };
+        });
+      }
       if (e.type !== 'ink') {
         e.x = s.x;
         e.y = s.y;
@@ -117,7 +128,145 @@
         e.x2 = s.x2;
         e.y2 = s.y2;
       }
+      e.angle = s.angle || 0;
     });
+  };
+
+  /* ---------- 锚点编辑（拖锚点改形状） ---------- */
+
+  /* 路径形状的包围盒由锚点决定 */
+  App.syncPathBounds = function (el) {
+    if (!el || !el.points || !el.points.length) return;
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    el.points.forEach(function (p) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    });
+    el.x = minX;
+    el.y = minY;
+    el.w = maxX - minX;
+    el.h = maxY - minY;
+  };
+
+  /* 进入锚点编辑：把矩形 / 三角形 / 菱形转成自由路径 */
+  App.editAnchors = function (id) {
+    var page = App.currentPage();
+    var el = App.model.findInPage(page, id);
+    if (!el || el.type !== 'shape') return false;
+
+    var pts = null;
+    if (el.kind === 'path' && el.points) {
+      pts = el.points.map(function (p) { return { x: p.x, y: p.y }; });
+    } else if (el.kind === 'rect') {
+      pts = [
+        { x: el.x, y: el.y },
+        { x: el.x + el.w, y: el.y },
+        { x: el.x + el.w, y: el.y + el.h },
+        { x: el.x, y: el.y + el.h }
+      ];
+    } else if (el.kind === 'triangle') {
+      pts = [
+        { x: el.x + el.w / 2, y: el.y },
+        { x: el.x + el.w, y: el.y + el.h },
+        { x: el.x, y: el.y + el.h }
+      ];
+    } else if (el.kind === 'diamond') {
+      pts = [
+        { x: el.x + el.w / 2, y: el.y },
+        { x: el.x + el.w, y: el.y + el.h / 2 },
+        { x: el.x + el.w / 2, y: el.y + el.h },
+        { x: el.x, y: el.y + el.h / 2 }
+      ];
+    } else {
+      App.toast('该形状暂不支持锚点编辑（可用矩形 / 三角形 / 菱形）', true);
+      return false;
+    }
+
+    el.kind = 'path';
+    el.points = pts;
+    App.syncPathBounds(el);
+    App.state.anchorEdit = id;
+    App.onDocumentChanged();
+    if (App.syncInspector) App.syncInspector(true);
+    App.toast('已进入锚点编辑：拖动圆点改变形状，Esc 退出');
+    return true;
+  };
+
+  App.exitAnchorEdit = function () {
+    if (!App.state.anchorEdit) return false;
+    App.state.anchorEdit = null;
+    App.onDocumentChanged();
+    if (App.syncInspector) App.syncInspector(true);
+    App.toast('已退出锚点编辑');
+    return true;
+  };
+
+  /* 绕中心旋转一组对象：位置绕中心转，角度同步增加 */
+  App.rotatePositions = function (ids, center, deg) {
+    var page = App.currentPage();
+    var rad = deg * Math.PI / 180;
+    var cos = Math.cos(rad);
+    var sin = Math.sin(rad);
+    ids.forEach(function (id) {
+      var e = App.model.findInPage(page, id);
+      if (!e || !App.model.canRotate(e)) return;
+      var g = App.model.geomBounds(e);
+      if (!g) return;
+      var cx = g.x + g.w / 2;
+      var cy = g.y + g.h / 2;
+      var dx = cx - center.x;
+      var dy = cy - center.y;
+      var nx = center.x + dx * cos - dy * sin;
+      var ny = center.y + dx * sin + dy * cos;
+      App.interaction.translateElement(e, nx - cx, ny - cy);
+      e.angle = (((e.angle || 0) + deg) % 360 + 360) % 360;
+    });
+  };
+
+  /* 直接设置旋转角度（属性面板输入） */
+  App.setRotation = function (ids, deg) {
+    var page = App.currentPage();
+    var origin = App.capturePositions(ids);
+    ids.forEach(function (id) {
+      var e = App.model.findInPage(page, id);
+      if (!e || !App.model.canRotate(e)) return;
+      e.angle = ((deg % 360) + 360) % 360;
+    });
+    var final = App.capturePositions(ids);
+    App.history.execute({
+      label: '旋转对象',
+      apply: function () {
+        App.restorePositions(ids, final);
+      },
+      revert: function () {
+        App.restorePositions(ids, origin);
+      }
+    });
+    App.onDocumentChanged();
+  };
+
+  /* 旋转提交（拖拽旋转手柄结束时） */
+  App.commitRotate = function (ids, origin) {
+    var final = App.capturePositions(ids);
+    var changed = false;
+    ids.forEach(function (id) {
+      var o = origin[id];
+      var f = final[id];
+      if (o && f && Math.abs((o.angle || 0) - (f.angle || 0)) > 0.001) changed = true;
+    });
+    if (!changed) return;
+    App.history.execute({
+      label: '旋转对象',
+      apply: function () {
+        App.restorePositions(ids, final);
+      },
+      revert: function () {
+        App.restorePositions(ids, origin);
+      }
+    });
+    App.onDocumentChanged();
   };
 
   App.translatePositions = function (ids, dx, dy) {

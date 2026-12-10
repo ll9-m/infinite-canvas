@@ -106,6 +106,15 @@
     return Math.round(n * 100) / 100;
   }
 
+  /* 旋转：SVG 里用 transform 绕元素中心旋转 */
+  function svgTransform(el) {
+    var a = el.angle || 0;
+    if (!a) return '';
+    var c = App.model.center(el);
+    if (!c) return '';
+    return ' transform="rotate(' + r(a) + ' ' + r(c.x) + ' ' + r(c.y) + ')"';
+  }
+
   function shapeToSvg(el) {
     var x = r(el.x);
     var y = r(el.y);
@@ -114,7 +123,7 @@
     var fill = el.fill && el.fill !== 'none' ? el.fill : 'none';
     var stroke = el.stroke && el.stroke !== 'none' ? el.stroke : 'none';
     var sw = el.strokeWidth || 2;
-    var common = ' fill="' + escapeXml(fill) + '" stroke="' + escapeXml(stroke) + '" stroke-width="' + sw + '"';
+    var common = ' fill="' + escapeXml(fill) + '" stroke="' + escapeXml(stroke) + '" stroke-width="' + sw + '"' + svgTransform(el);
     switch (el.kind) {
       case 'ellipse':
         return '<ellipse cx="' + r(el.x + el.w / 2) + '" cy="' + r(el.y + el.h / 2) + '" rx="' + r(Math.abs(el.w / 2)) +
@@ -184,7 +193,7 @@
           } else {
             extra = ' stroke-linecap="round" stroke-linejoin="round"';
           }
-          parts.push('<path d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="' + r(sw) + '"' + extra + ' />');
+          parts.push('<path d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="' + r(sw) + '"' + extra + svgTransform(el) + ' />');
           break;
         }
         case 'shape':
@@ -210,7 +219,7 @@
         case 'image':
           if (el.dataUrl) {
             parts.push('<image x="' + r(el.x) + '" y="' + r(el.y) + '" width="' + r(el.w) + '" height="' + r(el.h) +
-              '" xlink:href="' + escapeXml(el.dataUrl) + '" preserveAspectRatio="none" />');
+              '" xlink:href="' + escapeXml(el.dataUrl) + '" preserveAspectRatio="none"' + svgTransform(el) + ' />');
           }
           break;
         case 'text': {
@@ -220,7 +229,7 @@
           var blockH = lines.length * lh;
           var startY = el.y + (el.h - blockH) / 2 + lh / 2;
           parts.push('<g font-family="' + escapeXml(fontStack()) + '" font-size="' + fontSize + '" fill="' +
-            svgEscapeText(App.render.resolveTextColor(el)) + '" text-anchor="middle">');
+            svgEscapeText(App.render.resolveTextColor(el)) + '" text-anchor="middle"' + svgTransform(el) + '>');
           lines.forEach(function (line, i) {
             parts.push('<text x="' + r(el.x + el.w / 2) + '" y="' + r(startY + i * lh) + '">' +
               svgEscapeText(line) + '</text>');
@@ -238,7 +247,7 @@
           var nblock = nlines.length * nlh;
           var nstartY = el.y + (el.h - nblock) / 2 + nlh / 2;
           parts.push('<g font-family="' + escapeXml(fontStack()) + '" font-size="' + nfs + '" fill="' +
-            svgEscapeText(el.color || '#1C1917') + '" text-anchor="middle">');
+            svgEscapeText(el.color || '#1C1917') + '" text-anchor="middle"' + svgTransform(el) + '>');
           nlines.forEach(function (line, i) {
             parts.push('<text x="' + r(el.x + el.w / 2) + '" y="' + r(nstartY + i * nlh) + '">' +
               svgEscapeText(line) + '</text>');
@@ -251,7 +260,7 @@
           parts.push('<rect x="' + r(el.x) + '" y="' + r(el.y) + '" width="' + r(el.w) + '" height="' + r(el.h) +
             '" rx="8" fill="' + svgEscapeText(el.color || '#7C3AED') + '" />');
           parts.push('<text x="' + r(el.x + el.w / 2) + '" y="' + r(el.y + el.h / 2 + mfs * 0.35) +
-            '" font-family="' + escapeXml(fontStack()) + '" font-size="' + mfs + '" font-weight="600" fill="#FFFFFF" text-anchor="middle">' +
+            '" font-family="' + escapeXml(fontStack()) + '" font-size="' + mfs + '" font-weight="600" fill="#FFFFFF" text-anchor="middle"' + svgTransform(el) + '>' +
             svgEscapeText(el.text || '') + '</text>');
           break;
         }

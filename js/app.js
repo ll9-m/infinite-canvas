@@ -12,6 +12,8 @@
     draftId: null,       /* 当前草稿 id */
     currentPageId: null,
     selection: [],
+    group: null,          /* 组合：被冻结在一起的一组元素 id */
+    anchorEdit: null,     /* 锚点编辑：正在编辑锚点的形状 id */
     activeTool: 'select',
     penType: 'hard',
     penColor: '#7C3AED',

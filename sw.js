@@ -1,10 +1,11 @@
 // Service Worker：预缓存应用外壳，离线可用
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史：
+//   v4 自由变换：旋转 / 组合 / 锚点编辑
 //   v3 缩放范围可自定义
 //   v2 增加 pwa.js 与图标；设置项默认折叠；版本号统一
 //   v1 首版：应用外壳预缓存；导航网络优先回退缓存；静态资源 stale-while-revalidate
-const CACHE = 'infinite-canvas-pwa-v3';
+const CACHE = 'infinite-canvas-pwa-v4';
 const PREFIX = 'infinite-canvas-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
     "./",

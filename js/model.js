@@ -127,6 +127,7 @@
         el[k] = props[k];
       });
     }
+    el.angle = el.angle || 0;   /* 旋转角度（度），0 = 不旋转 */
     return el;
   };
 
@@ -208,7 +209,8 @@
     return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
   }
 
-  model.bounds = function (el) {
+  /* 原始几何包围盒（不含旋转） */
+  model.geomBounds = function (el) {
     if (!el) return null;
     switch (el.type) {
       case 'ink':
@@ -221,9 +223,74 @@
         var maxY = Math.max(el.y1, el.y2) + pad;
         return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
       }
+      case 'shape': {
+        /* 自由路径：锚点决定形状 */
+        if (el.kind === 'path' && el.points && el.points.length) {
+          var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          el.points.forEach(function (p) {
+            if (p.x < minX) minX = p.x;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.y > maxY) maxY = p.y;
+          });
+          return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+        }
+        return { x: el.x, y: el.y, w: el.w, h: el.h };
+      }
       default:
         return { x: el.x, y: el.y, w: el.w, h: el.h };
     }
+  };
+
+  /* 元素的旋转中心（几何中心，旋转过程中保持不变） */
+  model.center = function (el) {
+    var g = model.geomBounds(el);
+    if (!g) return null;
+    return { x: g.x + g.w / 2, y: g.y + g.h / 2 };
+  };
+
+  /* 可旋转的类型：手绘笔迹与连线不参与旋转 */
+  model.canRotate = function (el) {
+    if (!el) return false;
+    return el.type === 'shape' || el.type === 'text' || el.type === 'note' ||
+      el.type === 'image' || el.type === 'mindNode';
+  };
+
+  /* 可视包围盒：旋转后的轴对齐外框 */
+  model.bounds = function (el) {
+    var raw = model.geomBounds(el);
+    if (!raw) return null;
+    var angle = el.angle || 0;
+    if (!angle) return raw;
+    var cx = raw.x + raw.w / 2;
+    var cy = raw.y + raw.h / 2;
+    var a = angle * Math.PI / 180;
+    var cos = Math.cos(a);
+    var sin = Math.sin(a);
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    [[raw.x, raw.y], [raw.x + raw.w, raw.y], [raw.x + raw.w, raw.y + raw.h], [raw.x, raw.y + raw.h]]
+      .forEach(function (c) {
+        var dx = c[0] - cx;
+        var dy = c[1] - cy;
+        var rx = cx + dx * cos - dy * sin;
+        var ry = cy + dx * sin + dy * cos;
+        minX = Math.min(minX, rx); maxX = Math.max(maxX, rx);
+        minY = Math.min(minY, ry); maxY = Math.max(maxY, ry);
+      });
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  };
+
+  /* 世界坐标 → 元素局部坐标（逆旋转），用于命中测试 */
+  model.toLocal = function (el, wx, wy) {
+    if (!el || !el.angle) return { x: wx, y: wy };
+    var c = model.center(el);
+    if (!c) return { x: wx, y: wy };
+    var a = -el.angle * Math.PI / 180;
+    var dx = wx - c.x;
+    var dy = wy - c.y;
+    var cos = Math.cos(a);
+    var sin = Math.sin(a);
+    return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
   };
 
   model.boundsOf = function (page, ids) {

@@ -20,6 +20,8 @@
   var marqueeStart = null;
   var resizeHandle = null;
   var resizeOrigin = null;
+  var rotateStart = null;   /* 旋转起始信息 {center, startAngle, origin} */
+  var anchorDrag = null;    /* 锚点拖动信息 {id, index, origin, snapshot} */
 
   var pointerId = null;
 
@@ -178,8 +180,44 @@
       return;
     }
 
+    /* 锚点编辑模式：优先命中锚点 */
+    var anchorIdx = App.interaction.hitAnchor(sp.x, sp.y);
+    if (anchorIdx >= 0) {
+      mode = 'anchor';
+      pointerId = e.pointerId;
+      canvas.setPointerCapture(e.pointerId);
+      var aePage = App.model.currentPage(state.doc, state.currentPageId);
+      var aeEl = aePage ? App.model.findInPage(aePage, App.state.anchorEdit) : null;
+      anchorDrag = {
+        id: App.state.anchorEdit,
+        index: anchorIdx,
+        origin: aeEl && aeEl.points ? aeEl.points.map(function (p) { return { x: p.x, y: p.y }; }) : [],
+        snapshot: App.capturePositions([App.state.anchorEdit])
+      };
+      e.preventDefault();
+      return;
+    }
+
     /* 选择工具 */
     var handle = App.interaction.hitHandle(sp.x, sp.y);
+    if (handle === 'rotate') {
+      mode = 'rotate';
+      pointerId = e.pointerId;
+      canvas.setPointerCapture(e.pointerId);
+      var rpage = App.model.currentPage(state.doc, state.currentPageId);
+      var rbox = App.model.boundsOf(rpage, state.selection);
+      if (rbox) {
+        var rcx = rbox.x + rbox.w / 2;
+        var rcy = rbox.y + rbox.h / 2;
+        rotateStart = {
+          center: { x: rcx, y: rcy },
+          startAngle: Math.atan2(wp.y - rcy, wp.x - rcx),
+          origin: App.capturePositions(state.selection)
+        };
+      }
+      e.preventDefault();
+      return;
+    }
     if (handle) {
       mode = 'resize';
       pointerId = e.pointerId;
@@ -299,6 +337,28 @@
       return;
     }
 
+    if (mode === 'anchor') {
+      if (!anchorDrag) return;
+      var apage = App.model.currentPage(App.state.doc, App.state.currentPageId);
+      var ael = apage ? App.model.findInPage(apage, anchorDrag.id) : null;
+      if (ael && ael.points && ael.points[anchorDrag.index]) {
+        ael.points[anchorDrag.index] = { x: wp.x, y: wp.y };
+        App.syncPathBounds(ael);
+      }
+      App.onGeometryChanged();
+      return;
+    }
+
+    if (mode === 'rotate') {
+      if (!rotateStart) return;
+      var cur = Math.atan2(wp.y - rotateStart.center.y, wp.x - rotateStart.center.x);
+      var deg = (cur - rotateStart.startAngle) * 180 / Math.PI;
+      App.restorePositions(App.state.selection, rotateStart.origin);
+      App.rotatePositions(App.state.selection, rotateStart.center, deg);
+      App.onGeometryChanged();
+      return;
+    }
+
     if (mode === 'resize') {
       var pageR = App.model.currentPage(App.state.doc, App.state.currentPageId);
       var newBox = App.interaction.computeResize(resizeHandle, resizeOrigin.box, wp.x, wp.y);
@@ -355,6 +415,27 @@
       App.commitResize(App.state.selection, resizeOrigin);
       resizeOrigin = null;
       resizeHandle = null;
+    } else if (mode === 'rotate') {
+      if (rotateStart) App.commitRotate(App.state.selection, rotateStart.origin);
+      rotateStart = null;
+    } else if (mode === 'anchor') {
+      if (anchorDrag) {
+        /* 注意：闭包里不能引用随后被置空的 anchorDrag */
+        var aId = anchorDrag.id;
+        var aSnap = anchorDrag.snapshot;
+        var fin = App.capturePositions([aId]);
+        App.history.execute({
+          label: '编辑锚点',
+          apply: function () {
+            App.restorePositions([aId], fin);
+          },
+          revert: function () {
+            App.restorePositions([aId], aSnap);
+          }
+        });
+        App.onDocumentChanged();
+      }
+      anchorDrag = null;
     } else if (mode === 'marquee') {
       var m = App.render.overlay.marquee;
       if (m && (m.w > 2 || m.h > 2)) {
@@ -403,6 +484,12 @@
     } else if (mode === 'resize' && resizeOrigin) {
       App.restorePositions(App.state.selection, resizeOrigin.positions);
       resizeOrigin = null;
+    } else if (mode === 'rotate' && rotateStart) {
+      App.restorePositions(App.state.selection, rotateStart.origin);
+      rotateStart = null;
+    } else if (mode === 'anchor' && anchorDrag) {
+      App.restorePositions([anchorDrag.id], anchorDrag.snapshot);
+      anchorDrag = null;
     } else if (mode === 'marquee') {
       App.render.overlay.marquee = null;
     }
@@ -443,7 +530,10 @@
     else if (tool === 'shape' || tool === 'connector') canvas.style.cursor = 'crosshair';
     else {
       var sp = eventPos(e);
-      if (App.interaction.hitHandle(sp.x, sp.y)) {
+      var hit = App.interaction.hitHandle(sp.x, sp.y);
+      if (hit === 'rotate') {
+        canvas.style.cursor = 'grab';
+      } else if (hit) {
         canvas.style.cursor = 'nwse-resize';
       } else {
         canvas.style.cursor = 'default';
