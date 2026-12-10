@@ -115,6 +115,9 @@
     ctx.restore();
   }
 
+  /* 供草稿库面板复用的页面缩略图渲染 */
+  App.renderThumb = renderThumb;
+
   /* ---------- 页面列表：多选 + 长按拖拽排序 ---------- */
 
   var pageSelection = [];        /* 多选模式下选中的页面 id */

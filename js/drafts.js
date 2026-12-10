@@ -166,16 +166,53 @@
     if (btn && a) btn.title = '草稿库（当前：' + a.name + '）';
   };
 
-  /* 草稿库面板 */
+  /* 草稿库面板：搜索 + 排序 + 缩略图 */
   draft.openLibrary = function () {
     var wrap = document.createElement('div');
     wrap.className = 'draft-library';
 
-    var head = document.createElement('div');
-    head.className = 'draft-library-head';
-    var count = document.createElement('span');
-    count.className = 'draft-library-count';
-    count.textContent = '共 ' + App.state.drafts.length + ' 个草稿 · 数量不设上限';
+    var query = '';
+    var sortMode = 'updated';
+
+    /* 工具条 */
+    var bar = document.createElement('div');
+    bar.className = 'draft-library-bar';
+
+    var search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'draft-search';
+    search.placeholder = '搜索草稿…';
+    search.setAttribute('aria-label', '搜索草稿');
+    search.addEventListener('input', function () {
+      query = search.value.trim().toLowerCase();
+      renderList(list);
+    });
+
+    var sort = document.createElement('select');
+    sort.className = 'draft-sort';
+    sort.setAttribute('aria-label', '草稿排序');
+    [['updated', '最近更新'], ['created', '最近创建'], ['name', '按名称'], ['custom', '自定义顺序']]
+      .forEach(function (o) {
+        var opt = document.createElement('option');
+        opt.value = o[0];
+        opt.textContent = o[1];
+        sort.appendChild(opt);
+      });
+    sort.value = sortMode;
+    sort.addEventListener('change', function () {
+      sortMode = sort.value;
+      renderList(list);
+    });
+
+    var exportAll = document.createElement('button');
+    exportAll.type = 'button';
+    exportAll.className = 'tb-btn tb-btn-text';
+    exportAll.textContent = '导出整库';
+    exportAll.title = '把全部草稿打包成一个 JSON 文件';
+    exportAll.addEventListener('click', function () {
+      if (App.exporter.exportLibraryJSON) App.exporter.exportLibraryJSON();
+    });
+
     var addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'tb-btn tb-btn-text';
@@ -184,35 +221,86 @@
       App.dialog.close();
       App.newDocument();
     });
-    head.appendChild(count);
-    head.appendChild(addBtn);
-    wrap.appendChild(head);
+
+    bar.appendChild(search);
+    bar.appendChild(sort);
+    bar.appendChild(exportAll);
+    bar.appendChild(addBtn);
+    wrap.appendChild(bar);
+
+    var count = document.createElement('div');
+    count.className = 'draft-library-count';
+    wrap.appendChild(count);
 
     var list = document.createElement('div');
     list.className = 'draft-list';
-    renderList(list);
     wrap.appendChild(list);
+
+    /* 排序 + 过滤 */
+    function visibleList() {
+      var items = App.state.drafts.slice();
+      if (sortMode === 'updated') {
+        items.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+      } else if (sortMode === 'created') {
+        items.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      } else if (sortMode === 'name') {
+        items.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh-CN'); });
+      }
+      if (query) {
+        items = items.filter(function (d) {
+          return String(d.name).toLowerCase().indexOf(query) >= 0;
+        });
+      }
+      return items;
+    }
+
+    function renderList(listEl) {
+      listEl.innerHTML = '';
+      var items = visibleList();
+      count.textContent = query
+        ? '匹配 ' + items.length + ' / ' + App.state.drafts.length + ' 个草稿'
+        : '共 ' + App.state.drafts.length + ' 个草稿 · 数量不设上限';
+
+      if (!items.length) {
+        var empty = document.createElement('div');
+        empty.className = 'draft-empty';
+        empty.textContent = query ? '没有匹配的草稿' : '还没有草稿';
+        listEl.appendChild(empty);
+        return;
+      }
+
+      items.forEach(function (d) {
+        listEl.appendChild(buildRow(d, listEl, renderList));
+      });
+    }
+
+    renderList(list);
 
     App.dialog.open({
       title: '草稿库',
       content: wrap,
-      width: '460px',
+      width: '540px',
       actions: [{ label: '关闭', primary: true }]
     });
   };
 
-  /* 重绘草稿列表 */
-  function renderList(listEl) {
-    listEl.innerHTML = '';
-    App.state.drafts.forEach(function (d) {
-      listEl.appendChild(buildRow(d, listEl));
-    });
-  }
-
-  function buildRow(d, listEl) {
+  function buildRow(d, listEl, rerender) {
     var row = document.createElement('div');
     row.className = 'draft-row';
+    row.setAttribute('data-draft-id', d.id);
     if (d.id === App.state.draftId) row.classList.add('is-active');
+
+    /* 首页缩略图 */
+    var thumb = document.createElement('canvas');
+    thumb.className = 'draft-thumb';
+    thumb.setAttribute('aria-hidden', 'true');
+    row.appendChild(thumb);
+    /* 缩略图需先入 DOM 才有尺寸，插入后再渲染 */
+    requestAnimationFrame(function () {
+      if (!App.renderThumb) return;
+      var page = d.doc && d.doc.pages ? d.doc.pages[0] : null;
+      if (page) App.renderThumb(thumb, page);
+    });
 
     var main = document.createElement('button');
     main.type = 'button';
@@ -236,13 +324,17 @@
     });
     row.appendChild(main);
 
-    row.appendChild(actButton('重命名', 'rename', d, false, row, listEl));
-    row.appendChild(actButton('复制', 'duplicate', d));
-    row.appendChild(actButton('删除', 'delete', d, true));
+    var acts = document.createElement('div');
+    acts.className = 'draft-row-acts';
+    acts.appendChild(actButton('导出', 'export', d));
+    acts.appendChild(actButton('重命名', 'rename', d, false, row, rerender));
+    acts.appendChild(actButton('复制', 'duplicate', d));
+    acts.appendChild(actButton('删除', 'delete', d, true));
+    row.appendChild(acts);
     return row;
   }
 
-  function actButton(label, act, d, danger, row, listEl) {
+  function actButton(label, act, d, danger, row, rerender) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'draft-row-act' + (danger ? ' is-danger' : '');
@@ -250,7 +342,9 @@
     b.setAttribute('aria-label', label + '草稿 ' + d.name);
     b.addEventListener('click', function () {
       if (act === 'rename') {
-        startRename(d, row, listEl);
+        startRename(d, row, rerender);
+      } else if (act === 'export') {
+        if (App.exporter.exportDraftJSON) App.exporter.exportDraftJSON(d);
       } else if (act === 'duplicate') {
         var copy = draft.duplicate(d.id);
         App.dialog.close();
@@ -273,7 +367,7 @@
   }
 
   /* 行内重命名：把名字换成输入框，回车 / 失焦生效 */
-  function startRename(d, row, listEl) {
+  function startRename(d, row, rerender) {
     var nameEl = row.querySelector('.draft-row-name');
     if (!nameEl) return;
     var input = document.createElement('input');
@@ -294,7 +388,7 @@
         draft.rename(d.id, v);
         App.toast('已重命名为「' + v + '」');
       }
-      renderList(listEl);
+      if (rerender) rerender(row.closest('.draft-list'));
     }
     input.addEventListener('keydown', function (e) {
       e.stopPropagation();

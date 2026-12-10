@@ -50,13 +50,7 @@
     var list = Array.prototype.slice.call(files || []);
     if (!list.length) return;
 
-    if (list.length === 1) {
-      importJSONFile(list[0]);
-      return;
-    }
-
-    var importedPages = [];
-    var errors = [];
+    var items = [];
     var chain = Promise.resolve();
 
     list.forEach(function (file) {
@@ -66,49 +60,143 @@
           try {
             parsed = JSON.parse(text);
           } catch (err) {
-            errors.push(file.name + '：不是合法 JSON');
+            items.push({ file: file, error: '不是合法 JSON' });
             return;
           }
-          var check = App.model.validate(parsed);
-          if (!check.ok) {
-            errors.push(file.name + '：' + check.error);
-            return;
-          }
-          importedPages = importedPages.concat(check.doc.pages);
+          items.push({ file: file, parsed: parsed });
         }).catch(function (err) {
-          errors.push(file.name + '：' + (err.message || '读取失败'));
+          items.push({ file: file, error: err.message || '读取失败' });
         });
       });
     });
 
     chain.then(function () {
-      if (!importedPages.length) {
+      var libs = [];
+      var normals = [];
+      var errors = [];
+      items.forEach(function (it) {
+        if (it.error) {
+          errors.push(it.file.name + '：' + it.error);
+          return;
+        }
+        if (it.parsed && it.parsed.kind === 'library') {
+          libs.push(it);
+          return;
+        }
+        normals.push(it);
+      });
+
+      /* 草稿库备份文件：直接还原为草稿；同批的普通文件也不丢 */
+      if (libs.length) {
+        importLibraryFiles(libs, errors);
+        if (normals.length) importAsNewDrafts(normals, errors);
+        return;
+      }
+      if (!normals.length) {
         App.toast(errors.length ? errors[0] : '导入失败', true);
         return;
       }
-      var doc = App.state.doc;
-      var before = doc.pages.length;
 
-      App.history.execute({
-        label: '导入 ' + importedPages.length + ' 个草稿',
-        apply: function () {
-          importedPages.forEach(function (p) {
-            doc.pages.push(p);
-          });
-        },
-        revert: function () {
-          doc.pages.length = before;
-        }
+      /* 导入方式：新建草稿（不覆盖现有内容）或合并到当前草稿 */
+      App.dialog.choose({
+        title: '导入草稿',
+        message: '共 ' + normals.length + ' 个文件。选择导入方式：',
+        actions: [
+          { label: '导入为新草稿', value: 'new', primary: true },
+          { label: '合并到当前草稿', value: 'merge' }
+        ]
+      }).then(function (choice) {
+        if (!choice) return;
+        if (choice === 'new') importAsNewDrafts(normals, errors);
+        else mergeIntoCurrent(normals, errors);
       });
-
-      App.state.currentPageId = importedPages[0].id;
-      App.state.selection = [];
-      App.onDocumentChanged();
-
-      var msg = '已导入 ' + importedPages.length + ' 个页面';
-      if (errors.length) msg += '（' + errors.length + ' 个文件失败）';
-      App.toast(msg, errors.length > 0);
     });
+  }
+
+  /* 导入为新草稿：每个文件成为一份独立草稿，不动现有内容 */
+  function importAsNewDrafts(items, errors) {
+    var created = 0;
+    items.forEach(function (it) {
+      var check = App.model.validate(it.parsed);
+      if (!check.ok) {
+        errors.push(it.file.name + '：' + check.error);
+        return;
+      }
+      var name = String(it.file.name || '').replace(/\.json$/i, '') || ('草稿 ' + (created + 1));
+      App.draft.create(name, check.doc);
+      created += 1;
+    });
+    if (!created) {
+      App.toast(errors.length ? errors[0] : '导入失败', true);
+      return;
+    }
+    var msg = '已导入 ' + created + ' 个新草稿';
+    if (errors.length) msg += '（' + errors.length + ' 个文件失败）';
+    App.toast(msg, errors.length > 0);
+  }
+
+  /* 合并到当前草稿：单文件替换当前文档，多文件追加页面 */
+  function mergeIntoCurrent(items, errors) {
+    if (items.length === 1) {
+      importJSONFile(items[0].file);
+      return;
+    }
+    var importedPages = [];
+    items.forEach(function (it) {
+      var check = App.model.validate(it.parsed);
+      if (!check.ok) {
+        errors.push(it.file.name + '：' + check.error);
+        return;
+      }
+      importedPages = importedPages.concat(check.doc.pages);
+    });
+    if (!importedPages.length) {
+      App.toast(errors.length ? errors[0] : '导入失败', true);
+      return;
+    }
+    var doc = App.state.doc;
+    var before = doc.pages.length;
+
+    App.history.execute({
+      label: '导入 ' + importedPages.length + ' 个草稿',
+      apply: function () {
+        importedPages.forEach(function (p) {
+          doc.pages.push(p);
+        });
+      },
+      revert: function () {
+        doc.pages.length = before;
+      }
+    });
+
+    App.state.currentPageId = importedPages[0].id;
+    App.state.selection = [];
+    App.onDocumentChanged();
+
+    var msg = '已导入 ' + importedPages.length + ' 个页面';
+    if (errors.length) msg += '（' + errors.length + ' 个文件失败）';
+    App.toast(msg, errors.length > 0);
+  }
+
+  /* 导入草稿库备份文件：还原其中的全部草稿 */
+  function importLibraryFiles(libs, errors) {
+    var created = 0;
+    libs.forEach(function (it) {
+      var list = it.parsed.drafts || [];
+      list.forEach(function (d) {
+        var check = App.model.validate(d.doc);
+        if (!check.ok) return;
+        App.draft.create(d.name || ('草稿 ' + (created + 1)), check.doc);
+        created += 1;
+      });
+    });
+    if (!created) {
+      App.toast(errors.length ? errors[0] : '草稿库文件里没有可用草稿', true);
+      return;
+    }
+    var msg = '已从草稿库文件导入 ' + created + ' 个草稿';
+    if (errors.length) msg += '（' + errors.length + ' 个文件失败）';
+    App.toast(msg, errors.length > 0);
   }
 
   function importJSONFile(file) {

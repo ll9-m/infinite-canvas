@@ -287,6 +287,43 @@
     App.toast('已导出草稿 JSON');
   };
 
+  /* 导出整库：全部草稿打包成一个 JSON 文件（可再导入还原） */
+  exporter.exportLibraryJSON = function () {
+    if (!App.draft || !App.draft.payload) return;
+    var payload = App.draft.payload();
+    var out = {
+      kind: 'library',
+      version: 1,
+      app: 'infinite-canvas-prototype',
+      exportedAt: new Date().toISOString(),
+      activeId: payload.activeId,
+      drafts: payload.drafts
+    };
+    App.storage.downloadText(
+      '草稿库-' + App.fileStamp() + '.json',
+      JSON.stringify(out, null, 2),
+      'application/json;charset=utf-8'
+    );
+    App.toast('已导出草稿库（' + payload.drafts.length + ' 个草稿）');
+  };
+
+  /* 文件名净化：去掉系统不允许的字符 */
+  function safeName(name) {
+    return String(name || '未命名').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+  }
+
+  /* 导出单个草稿（草稿库面板用） */
+  exporter.exportDraftJSON = function (entry) {
+    if (!entry || !entry.doc) return;
+    var data = App.model.serialize(entry.doc);
+    App.storage.downloadText(
+      '草稿-' + safeName(entry.name) + '-' + App.fileStamp() + '.json',
+      JSON.stringify(data, null, 2),
+      'application/json;charset=utf-8'
+    );
+    App.toast('已导出草稿「' + entry.name + '」');
+  };
+
   /* 导出指定页面为单页 JSON 草稿（页面多选批量导出用） */
   exporter.exportJSONForPage = function (page) {
     if (!page) return;
