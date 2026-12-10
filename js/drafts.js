@@ -24,6 +24,35 @@
     return d.toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
 
+  /* ---------- 名称校验 ---------- */
+
+  /* 采用的名称集合（忽略首尾空白） */
+  function usedNames(exceptId) {
+    var set = {};
+    (App.state.drafts || []).forEach(function (d) {
+      if (exceptId && d.id === exceptId) return;
+      set[String(d.name || '').trim()] = true;
+    });
+    return set;
+  }
+
+  /* 检查名称是否与其他草稿重名；重名则返回 false */
+  draft.isNameTaken = function (name, exceptId) {
+    var v = String(name || '').trim();
+    if (!v) return false;
+    return !!usedNames(exceptId)[v];
+  };
+
+  /* 生成不重复的名称：同名时自动加“ (2)”“ (3)…” */
+  draft.uniqueName = function (base, exceptId) {
+    var used = usedNames(exceptId);
+    var v = String(base || '').trim() || '未命名草稿';
+    if (!used[v]) return v;
+    var i = 2;
+    while (used[v + ' (' + i + ')']) i++;
+    return v + ' (' + i + ')';
+  };
+
   /* ---------- 数据访问 ---------- */
 
   draft.list = function () {
@@ -66,9 +95,10 @@
   };
 
   draft.create = function (name, doc) {
+    var base = name || ('草稿 ' + (App.state.drafts.length + 1));
     var d = {
       id: uid(),
-      name: name || ('草稿 ' + (App.state.drafts.length + 1)),
+      name: draft.uniqueName(base),
       createdAt: now(),
       updatedAt: now(),
       doc: doc || App.model.createDoc()
@@ -104,10 +134,18 @@
   };
 
   draft.rename = function (id, name) {
+    var v = String(name || '').trim();
+    if (!v) return false;
+    /* 防重名：与其他草稿同名时拒绝重命名 */
+    if (draft.isNameTaken(v, id)) return false;
+    var target = null;
     App.state.drafts.forEach(function (d) {
-      if (d.id === id) d.name = name || '未命名草稿';
+      if (d.id === id) target = d;
     });
+    if (!target) return false;
+    target.name = v;
     if (id === App.state.draftId) draft.renderName();
+    return true;
   };
 
   draft.remove = function (id) {
@@ -144,7 +182,7 @@
     if (!check.ok) return null;
     var copy = {
       id: uid(),
-      name: src.name + ' 副本',
+      name: draft.uniqueName(src.name + ' 副本'),
       createdAt: now(),
       updatedAt: now(),
       doc: check.doc
@@ -493,8 +531,14 @@
       done = true;
       var v = String(input.value || '').trim();
       if (save && v) {
-        draft.rename(d.id, v);
-        App.toast('已重命名为「' + v + '」');
+        if (draft.isNameTaken(v, d.id)) {
+          /* 名称重复：不提交，回滚为原名并提示 */
+          input.value = d.name;
+          App.toast('已存在同名草稿「' + v + '」', true);
+        } else {
+          draft.rename(d.id, v);
+          App.toast('已重命名为「' + v + '」');
+        }
       }
       if (rerender) rerender(row.closest('.draft-list'));
     }
@@ -512,6 +556,61 @@
       commit(true);
     });
   }
+
+  /* ---------- 恢复出厂 ---------- */
+
+  /* 清空所有草稿与设置，回到初始状态。
+     不可撤销，因此直接重建草稿库。 */
+  draft.factoryReset = function (done) {
+    var fresh = {
+      id: uid(),
+      name: '草稿 1',
+      createdAt: now(),
+      updatedAt: now(),
+      doc: App.model.createDoc()
+    };
+    App.state.drafts = [fresh];
+    App.state.draftId = fresh.id;
+    App.state.doc = fresh.doc;
+    App.state.currentPageId = fresh.doc.pages[0].id;
+    App.state.selection = [];
+    if (App.history) App.history.clear();
+
+    /* 重置偏好（主题、工具栏、缩放范围等） */
+    if (App.settings) {
+      App.settings.reset();
+      App.settings.applyAll();
+    }
+    App.state.penType = App.settings.get('penType');
+    App.state.penColor = App.settings.get('penColor');
+    App.state.penWidth = App.settings.get('penWidth');
+    App.state.shapeKind = App.settings.get('shapeKind');
+
+    if (App.renderToolbar) App.renderToolbar();
+    if (App.radialToolbar) App.radialToolbar.rebuild();
+    if (App.setTool) App.setTool('select');
+
+    draft.renderName();
+    App.onDocumentChanged();
+    App.renderPageStrip();
+
+    /* 立即落盘：保证旧草稿不会在重载后回来 */
+    var finish = function () {
+      if (typeof done === 'function') done();
+    };
+    if (App.storage && App.storage.saveNow) {
+      App.storage.saveNow(function () {
+        return draft.payload();
+      }).then(finish, finish);
+    } else {
+      finish();
+    }
+  };
+
+  /* 供设置面板调用：恢复出厂设置 */
+  App.factoryReset = function (done) {
+    draft.factoryReset(done);
+  };
 
   /* ---------- 启动 ---------- */
 

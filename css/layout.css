@@ -714,14 +714,18 @@ html[data-toolbar="disc"] #app {
 }
 
 /* ===== 响应式 ===== */
+
+/* 顶栏空间不足时先隐藏品牌文字，保证工具条完整显示 */
+@media (max-width: 1480px) {
+  .brand-name {
+    display: none;
+  }
+}
+
 @media (max-width: 1180px) {
   :root {
     --page-panel-w: 168px;
     --inspector-w: 232px;
-  }
-
-  .brand-name {
-    display: none;
   }
 }
 

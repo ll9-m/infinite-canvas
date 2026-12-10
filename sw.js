@@ -1,13 +1,14 @@
 // Service Worker：预缓存应用外壳，离线可用
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史：
+//   v7 图层跨类型交错、手写转标准、恢复出厂设置
 //   v6 图层系统、思维导图「+」按钮、设置卡片合并
 //   v5 草稿库多选与批量操作
 //   v4 自由变换：旋转 / 组合 / 锚点编辑
 //   v3 缩放范围可自定义
 //   v2 增加 pwa.js 与图标；设置项默认折叠；版本号统一
 //   v1 首版：应用外壳预缓存；导航网络优先回退缓存；静态资源 stale-while-revalidate
-const CACHE = 'infinite-canvas-pwa-v6';
+const CACHE = 'infinite-canvas-pwa-v7';
 const PREFIX = 'infinite-canvas-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
     "./",
@@ -29,6 +30,7 @@ const ASSETS = [
     "./js/elements.js",
     "./js/exporter.js",
     "./js/files.js",
+    "./js/handwriting.js",
     "./js/history.js",
     "./js/inspector.js",
     "./js/interaction.js",

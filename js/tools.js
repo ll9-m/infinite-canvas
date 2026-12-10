@@ -26,6 +26,17 @@
 
   var pointerId = null;
 
+  /* 形状类型的中文名（用于识别提示） */
+  function shapeLabel(kind) {
+    switch (kind) {
+      case 'line': return '直线';
+      case 'rect': return '矩形';
+      case 'ellipse': return '椭圆';
+      case 'triangle': return '三角形';
+      default: return '形状';
+    }
+  }
+
   tools.init = function (canvasEl) {
     canvas = canvasEl;
 
@@ -403,14 +414,38 @@
         var simplified = App.simplifyPoints(drawPoints, 0.6);
         drawElement.points = simplified.length ? simplified : drawPoints;
         if (drawElement.points.length) {
+          /* 「手写转标准」笔型：试图识别，识别出来就用标准对象替代原笔迹 */
+          if (drawElement.penType === 'standard' && App.handwriting) {
+            var std = App.handwriting.toElement(drawElement.points, {
+              color: drawElement.color,
+              width: drawElement.width
+            });
+            if (std) {
+              App.addElement(std);
+              App.toast(std.type === 'text'
+                ? '已识别为字符 「' + std.text + '」'
+                : '已识别为' + shapeLabel(std.kind));
+              drawElement = null;
+              drawPoints = [];
+              return;
+            }
+            App.toast('未识别出标准图形，保留原笔迹');
+          }
           App.addElement(drawElement);
         }
       } else if (drawElement.type === 'shape') {
-        if (drawElement.w < 4 && drawElement.h < 4) {
-          drawElement.w = 180;
-          drawElement.h = 120;
+        if (drawElement.kind === 'line') {
+          /* 直线的 w/h 带符号（表示方向），不能用 w<4 判断尺寸，
+             否则往左上/左下画的负宽高会被当成「过小」而重置成默认对角线。 */
+          var len = Math.hypot(drawElement.w, drawElement.h);
+          if (len >= 4) App.addElement(drawElement);   /* 太短则视为误触，不建对象 */
+        } else {
+          if (drawElement.w < 4 && drawElement.h < 4) {
+            drawElement.w = 180;
+            drawElement.h = 120;
+          }
+          App.addElement(drawElement);
         }
-        App.addElement(drawElement);
       } else if (drawElement.type === 'connector') {
         var d = Math.hypot(drawElement.x2 - drawElement.x1, drawElement.y2 - drawElement.y1);
         if (d > 6) App.addElement(drawElement);

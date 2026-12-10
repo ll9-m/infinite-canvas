@@ -16,8 +16,12 @@
     root = rootEl;
     root.addEventListener('mousedown', function (e) {
       /* 覆盖层元素不拦截指针交互（画布统一处理命中测试），
-         仅编辑中的文本框需要保留指针事件。 */
+         仅编辑中的文本框需要保留指针事件。
+         思维导图的「+」按钮也需要保留指针事件（否则点击会穿透到画布），
+         但要放行其默认行为，否则按钮无法获得焦点。 */
       if (e.target === editor) return;
+      var t = e.target;
+      if (t && t.classList && t.classList.contains('ov-mind-add')) return;
       e.preventDefault();
     });
 
@@ -86,6 +90,9 @@
     node.setAttribute('role', 'button');
     node.setAttribute('tabindex', '0');
     node.setAttribute('aria-label', describe(el));
+
+    /* 显示由 Canvas 绘制，这里的节点只作为透明代理（可聚焦、可编辑、可读为无障碍） */
+    node.classList.add('ov-ghost');
 
     if (el.type === 'text') {
       node.classList.add('ov-text');
@@ -299,11 +306,8 @@
 
     editor.addEventListener('keydown', function (e) {
       e.stopPropagation();
-      /* 便签是多行文本：回车换行、Shift+回车提交；
-         文本是单行：回车提交、Shift+回车换行 */
-      var cur = editingId ? App.model.findElement(App.state.doc, editingId) : null;
-      var isNote = !!(cur && cur.type === 'note');
-      if (e.key === 'Enter' && (isNote ? e.shiftKey : !e.shiftKey)) {
+      /* 便签与文本统一：回车提交，Shift+回车换行 */
+      if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         commit();
       } else if (e.key === 'Escape') {

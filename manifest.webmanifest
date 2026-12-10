@@ -1,6 +1,6 @@
 {
-  "name": "无限画布 · 离线板书原型",
-  "short_name": "无限画布",
+  "name": "无限画布 · 草稿",
+  "short_name": "无限画布·草稿",
   "description": "可离线的无限画布板书工具：多页板书、无限草稿、思维导图、圆盘工具栏，支持 PNG / SVG / JSON 导入导出。",
   "lang": "zh-CN",
   "start_url": "./",

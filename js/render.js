@@ -115,8 +115,10 @@
 
   /* ---------- 主绘制 ---------- */
 
-  /* 由 DOM 覆盖层负责实时呈现的元素类型；
-     画布视图跳过它们，但导出与缩略图用 Canvas 渲染以保证保真度。 */
+  /* 这些类型在 DOM 覆盖层中仍保留一个透明代理（可聚焦、可编辑），
+     但实际显示由 Canvas 统一绘制 —— 这样不同类型的对象之间
+     的图层先后也能交错（否则 DOM 覆盖层总体浮在 canvas 之上，
+     无法与笔迹 / 形状交错）。 */
   var DOM_TYPES = { text: 1, note: 1, mindNode: 1 };
 
   render.DOM_TYPES = DOM_TYPES;
@@ -144,11 +146,16 @@
       -vp.offsetX * vp.scale * dpr, -vp.offsetY * vp.scale * dpr
     );
 
-    /* 按图层顺序绘制（层号小的在下），与覆盖层保持一致 */
+    /* 按图层顺序绘制（层号小的在下）：
+       所有类型（包括文本 / 便签 / 思维导图节点）都由 Canvas 绘制，
+       因此不同类型之间的图层先后也能正确交错。 */
     var elements = App.model.sortedElements(page);
+    /* 正在编辑的对象由覆盖层的编辑框展示，
+       此时跳过 canvas 绘制，避免与编辑框重影 */
+    var editingId = App.overlay && App.overlay.editingId ? App.overlay.editingId() : null;
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
-      if (DOM_TYPES[el.type]) continue;
+      if (editingId && el.id === editingId) continue;
       if (!App.viewport.visibleIntersects(App.model.bounds(el))) continue;
       render.drawElement(ctx, el);
     }

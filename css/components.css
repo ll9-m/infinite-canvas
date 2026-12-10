@@ -81,7 +81,9 @@
 /* ===== 工具条内下拉与色板 ===== */
 .tb-select {
   height: 30px;
+  width: 76px;
   max-width: 76px;
+  min-width: 0;
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
@@ -90,11 +92,22 @@
   font-family: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
+  /* 笔型选项增多后下拉仍然固定宽度，避免顶栏被撑破 */
+  text-overflow: ellipsis;
 }
 
 .tb-select:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
+}
+
+/* 笔型下拉：选项文字过长时省略，不撑宽顶栏 */
+#pen-type {
+  text-overflow: ellipsis;
+}
+
+#pen-type option {
+  font-size: var(--text-sm);
 }
 
 .tb-color {
@@ -444,6 +457,16 @@
   border-color: var(--focus-ring);
 }
 
+/* 透明代理：对象的显示由 Canvas 绘制（以保证不同类型之间的图层能交错），
+   这里的节点只保留可聚焦与可读的文本内容（color:transparent 不会影响辅助技术读取） */
+.ov-ghost {
+  background: transparent !important;
+  color: transparent !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  border-color: transparent !important;
+}
+
 /* 文本与便签：内容在框内水平、垂直居中 */
 .ov-text,
 .ov-note {
@@ -477,6 +500,8 @@ html[data-theme="light"] .ov-text {
   text-align: center;
   /* 「+」按钮在节点外侧，不能被裁掉 */
   overflow: visible;
+  /* 节点本体已透明化（由 Canvas 绘制），但「+」按钮仍需可见 */
+  position: absolute;
 }
 
 /* 思维导图节点的文字：独立 span 承载，避免同步时覆盖「+」按钮子节点 */
@@ -488,9 +513,16 @@ html[data-theme="light"] .ov-text {
   white-space: nowrap;
 }
 
-/* 思维导图节点上的「+」：右侧加子节点，下方加同级节点 */
+/* 思维导图节点上的「+」：右侧加子节点，下方加同级节点
+   节点本体已透明化，按钮需恢复自己的背景与字色 */
 .ov-mind-add {
   position: absolute;
+  background: var(--color-card) !important;
+  color: var(--color-text-secondary) !important;
+  border-color: var(--color-border-strong) !important;
+  /* 覆盖层整体是 pointer-events:none，按钮必须显式开启才能点到；
+     否则点击会穿透到画布，在思维导图工具下会意外新增根节点 */
+  pointer-events: auto;
   width: 18px;
   height: 18px;
   padding: 0;

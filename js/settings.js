@@ -540,7 +540,7 @@
   function buildAbout() {
     var frag = document.createDocumentFragment();
 
-    frag.appendChild(item('about', '关于无限画布', 'v' + App.VERSION, function (body) {
+    frag.appendChild(item('about', '关于无限画布 · 草稿', 'v' + App.VERSION, function (body) {
       var desc = document.createElement('p');
       desc.className = 'set-about-desc';
       desc.textContent = '零构建、零依赖、可离线运行的 Web 板书工具。画布无限延展，草稿与页数均不设上限。';
@@ -568,6 +568,67 @@
       shortcut.className = 'set-hint';
       shortcut.textContent = '快捷键：V 选择 / P 画笔 / T 文本 / N 便签 / S 形状 / C 连线 / I 图片 / M 思维导图；Tab 唤起圆盘工具栏；Ctrl+Z 撤销。';
       body.appendChild(shortcut);
+    }));
+
+    return frag;
+  }
+
+  /* ---------- 重置 ---------- */
+
+  /* 恢复默认设置：仅重置偏好，草稿内容不变 */
+  function restoreDefaults() {
+    settings.reset();
+    settings.applyAll();
+    if (App.renderToolbar) App.renderToolbar();
+    if (App.radialToolbar) App.radialToolbar.rebuild();
+    if (App.setTool) App.setTool(App.state.activeTool);
+    App.toast('已恢复默认设置');
+  }
+
+  /* 恢复出厂设置：清空所有草稿与偏好，回到初始状态 */
+  function factoryReset() {
+    App.dialog.confirm({
+      title: '恢复出厂设置',
+      message: '将删除所有草稿与全部设置，并恢复为初始状态。\n此操作不可撤销，请先导出需要的内容。',
+      okLabel: '确认重置',
+      danger: true
+    }).then(function (yes) {
+      if (!yes) return;
+      App.factoryReset(function () {
+        App.dialog.close();
+        App.toast('已恢复出厂设置');
+      });
+    });
+  }
+
+  function buildReset() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('reset', '重置', '', function (body) {
+      var defBtn = document.createElement('button');
+      defBtn.type = 'button';
+      defBtn.className = 'tb-btn tb-btn-text';
+      defBtn.textContent = '恢复默认设置';
+      defBtn.title = '把主题、工具栏样式、缩放范围等偏好恢复为默认值（草稿内容不变）';
+      defBtn.addEventListener('click', function () {
+        restoreDefaults();
+      });
+      body.appendChild(defBtn);
+
+      var facBtn = document.createElement('button');
+      facBtn.type = 'button';
+      facBtn.className = 'tb-btn tb-btn-text';
+      facBtn.textContent = '恢复出厂设置';
+      facBtn.title = '删除所有草稿与全部设置，回到初始状态（不可撤销）';
+      facBtn.addEventListener('click', function () {
+        factoryReset();
+      });
+      body.appendChild(facBtn);
+
+      var tip = document.createElement('p');
+      tip.className = 'set-hint';
+      tip.textContent = '「恢复默认设置」只重置偏好，草稿内容保留；「恢复出厂设置」会清空全部草稿与设置。';
+      body.appendChild(tip);
     }));
 
     return frag;
@@ -961,6 +1022,7 @@
     content.appendChild(buildStoragePref());
     content.appendChild(buildAppPref());
     content.appendChild(buildOrder());
+    content.appendChild(buildReset());
     content.appendChild(buildAbout());
 
     wrap.appendChild(content);
@@ -974,14 +1036,9 @@
       width: '520px',
       actions: [
         {
-          label: '恢复默认',
+          label: '恢复默认设置',
           onClick: function () {
-            settings.reset();
-            settings.applyAll();
-            /* 工具顺序等偏好改变后，重建两种工具栏 */
-            if (App.renderToolbar) App.renderToolbar();
-            if (App.radialToolbar) App.radialToolbar.rebuild();
-            App.toast('已恢复默认设置');
+            restoreDefaults();
           }
         },
         { label: '关闭', primary: true }
