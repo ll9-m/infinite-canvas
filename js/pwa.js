@@ -1,0 +1,211 @@
+/* pwa.js — PWA：Service Worker 注册、更新检查与安装到桌面
+   离线策略（与 sw.js 一致）：
+     导航请求 —— 网络优先，失败回退本地缓存（有网取最新，没网用缓存）
+     静态资源 —— 先给缓存、后台再更新（stale-while-revalidate） */
+(function (global) {
+  'use strict';
+
+  var App = global.App || (global.App = {});
+  var pwa = (App.pwa = {});
+
+  var reg = null;
+  var waitingWorker = null;
+  var installPrompt = null;
+
+  pwa.VERSION = '1.0.0';
+
+  /* ---------- 环境探测 ---------- */
+
+  pwa.supported = function () {
+    return typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+  };
+
+  /* Service Worker 只在安全上下文可用（https 或 localhost）。
+     注意：Chrome 把 file:// 也算作 secure context，但 SW 在 file:// 下不可用，
+     因此这里要显式排除 file 协议。 */
+  pwa.isSecure = function () {
+    var loc = global.location;
+    var proto = loc ? loc.protocol : '';
+    if (proto === 'file:') return false;
+    if (global.isSecureContext === true) return true;
+    return /^https?:$/.test(proto);
+  };
+
+  pwa.status = function () {
+    return {
+      supported: pwa.supported(),
+      secure: pwa.isSecure(),
+      registered: !!reg,
+      controlled: !!(global.navigator && navigator.serviceWorker && navigator.serviceWorker.controller),
+      updateAvailable: !!waitingWorker,
+      installable: !!installPrompt
+    };
+  };
+
+  /* ---------- 注册 ---------- */
+
+  pwa.register = function () {
+    if (!pwa.supported() || !pwa.isSecure()) return Promise.resolve(null);
+    return navigator.serviceWorker.register('sw.js', { scope: './' }).then(function (r) {
+      reg = r;
+      watchWorker(r);
+      return r;
+    }).catch(function (err) {
+      if (App.toast) {
+        App.toast('离线缓存注册失败：' + (err && err.message ? err.message : '未知错误'), true);
+      }
+      return null;
+    });
+  };
+
+  /* 监听新版本安装完成 */
+  function watchWorker(r) {
+    if (!r) return;
+    if (r.waiting && navigator.serviceWorker.controller) {
+      waitingWorker = r.waiting;
+      notifyUpdate();
+    }
+    if (r.installing) {
+      /* 注意：安装完成后 registration.installing 会被置空，需先取出引用 */
+      var worker = r.installing;
+      worker.addEventListener('statechange', function () {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+          waitingWorker = worker;
+          notifyUpdate();
+        }
+      });
+    }
+  }
+
+  function notifyUpdate() {
+    if (!App.toast) return;
+    App.toast('发现新版本，可在「设置 → 应用与更新」里点击「检查更新」完成升级');
+  }
+
+  /* ---------- 检查更新 ---------- */
+
+  pwa.checkUpdate = function () {
+    if (!pwa.supported()) {
+      App.toast('当前浏览器不支持 Service Worker，无法离线使用', true);
+      return Promise.resolve('unsupported');
+    }
+    if (!pwa.isSecure()) {
+      App.toast('请用 http://localhost 或 https 打开页面才能启用离线缓存', true);
+      return Promise.resolve('insecure');
+    }
+    return navigator.serviceWorker.getRegistration().then(function (r) {
+      reg = r;
+      if (!r) {
+        App.toast('尚未注册离线缓存，请用 http://localhost 打开页面', true);
+        return 'none';
+      }
+      return r.update().then(function () {
+        if (r.waiting) {
+          waitingWorker = r.waiting;
+          promptUpdate();
+          return 'update';
+        }
+        if (r.installing) {
+          var installing = r.installing;
+          return new Promise(function (resolve) {
+            installing.addEventListener('statechange', function () {
+              if (installing.state === 'installed') {
+                waitingWorker = installing;
+                promptUpdate();
+                resolve('update');
+              } else if (installing.state === 'activated' || installing.state === 'redundant') {
+                App.toast('已是最新版本');
+                resolve('latest');
+              }
+            });
+          });
+        }
+        App.toast('已是最新版本');
+        return 'latest';
+      });
+    }).catch(function (err) {
+      App.toast('检查更新失败：' + (err && err.message ? err.message : '未知错误'), true);
+      return 'error';
+    });
+  };
+
+  /* 新版本提示：确认后切换 */
+  function promptUpdate() {
+    App.dialog.open({
+      title: '发现新版本',
+      content: '应用已下载新版本，切换后会重新载入页面。',
+      width: '380px',
+      actions: [
+        { label: '稍后' },
+        {
+          label: '立即更新',
+          primary: true,
+          onClick: function (close) {
+            close();
+            pwa.applyUpdate();
+          }
+        }
+      ]
+    });
+  }
+
+  /* 应用新版本：通知 SW 跳过等待并重新载入 */
+  pwa.applyUpdate = function () {
+    if (!waitingWorker) {
+      global.location.reload();
+      return;
+    }
+    var reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (reloading) return;
+      reloading = true;
+      global.location.reload();
+    });
+    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    /* 兜底：若没有触发 controllerchange，2 秒后自行重载 */
+    setTimeout(function () {
+      if (!reloading) global.location.reload();
+    }, 2000);
+  };
+
+  /* ---------- 安装到桌面 ---------- */
+
+  global.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    installPrompt = e;
+  });
+
+  global.addEventListener('appinstalled', function () {
+    installPrompt = null;
+    if (App.toast) App.toast('已安装到桌面');
+  });
+
+  pwa.promptInstall = function () {
+    if (!installPrompt) {
+      App.toast('当前环境未提供安装入口（可用浏览器菜单里的「安装应用」）', true);
+      return Promise.resolve(false);
+    }
+    var p = installPrompt;
+    installPrompt = null;
+    return p.prompt().then(function (choice) {
+      if (choice && choice.outcome === 'accepted') App.toast('正在安装…');
+      return !!(choice && choice.outcome === 'accepted');
+    }).catch(function () {
+      return false;
+    });
+  };
+
+  /* 主动请求一次更新检查（应用启动后延迟执行，避免影响首屏） */
+  pwa.startupCheck = function () {
+    setTimeout(function () {
+      if (!pwa.supported() || !pwa.isSecure()) return;
+      navigator.serviceWorker.getRegistration().then(function (r) {
+        if (!r) return;
+        reg = r;
+        watchWorker(r);
+      }).catch(function () {
+        /* 取不到注册信息就忽略 */
+      });
+    }, 3000);
+  };
+})(window);

@@ -800,6 +800,72 @@
     return frag;
   }
 
+  /* ---------- 应用与更新（PWA） ---------- */
+
+  function pwaLabel() {
+    var s = App.pwa ? App.pwa.status() : { updateAvailable: false };
+    if (s.updateAvailable) return '有新版本';
+    if (s.registered && s.controlled) return '离线可用';
+    if (s.supported && s.secure) return '就绪';
+    return '需 http 环境';
+  }
+
+  function updatePwaStatus(el) {
+    var s = App.pwa ? App.pwa.status() : {};
+    var txt = '版本 v' + (App.pwa ? App.pwa.VERSION : '1.0.0');
+    if (s.updateAvailable) txt += ' · 有新版本待安装';
+    else if (s.controlled) txt += ' · 离线缓存已就绪';
+    else if (s.supported && s.secure) txt += ' · 正在准备离线缓存';
+    else txt += ' · 当前环境不支持离线缓存（需 http://localhost）';
+    if (el) el.textContent = txt;
+    setItemValue('app', pwaLabel());
+  }
+
+  function buildAppPref() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('app', '应用与更新', pwaLabel(), function (body) {
+      var status = document.createElement('div');
+      status.className = 'set-usage';
+      body.appendChild(status);
+      updatePwaStatus(status);
+
+      var check = document.createElement('button');
+      check.type = 'button';
+      check.className = 'tb-btn tb-btn-text';
+      check.textContent = '检查更新';
+      check.addEventListener('click', function () {
+        check.disabled = true;
+        check.textContent = '检查中…';
+        App.pwa.checkUpdate().then(function () {
+          check.disabled = false;
+          check.textContent = '检查更新';
+          updatePwaStatus(status);
+        });
+      });
+      body.appendChild(check);
+
+      var install = document.createElement('button');
+      install.type = 'button';
+      install.className = 'tb-btn tb-btn-text';
+      install.textContent = '安装到桌面';
+      install.addEventListener('click', function () {
+        App.pwa.promptInstall().then(function () {
+          updatePwaStatus(status);
+        });
+      });
+      body.appendChild(install);
+
+      var tip = document.createElement('p');
+      tip.className = 'set-hint';
+      tip.textContent = '离线缓存需要在 http://localhost 或 https 下打开页面（浏览器只在安全上下文启用 Service Worker）。' +
+        '有网络时页面优先取最新版本并顺带刷新本地缓存；无网络时直接使用已缓存的版本，绘制内容照常保存在本地。';
+      body.appendChild(tip);
+    }));
+
+    return frag;
+  }
+
   var BUILDERS = {
     appearance: buildAppearance,
     order: buildOrder,
@@ -820,6 +886,7 @@
     content.appendChild(buildInspectorPref());
     content.appendChild(buildSelectionPref());
     content.appendChild(buildStoragePref());
+    content.appendChild(buildAppPref());
     content.appendChild(buildOrder());
     content.appendChild(buildAbout());
 

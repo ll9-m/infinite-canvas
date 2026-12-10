@@ -1,0 +1,115 @@
+// Service Worker：预缓存应用外壳，离线可用
+// 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
+// 版本历史：
+//   v1 首版：应用外壳预缓存；导航网络优先回退缓存；静态资源 stale-while-revalidate
+const CACHE = 'infinite-canvas-pwa-v1';
+const PREFIX = 'infinite-canvas-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
+const ASSETS = [
+    "./",
+    "./index.html",
+    "./manifest.webmanifest",
+    "./icons/icon-192.png",
+    "./icons/icon-512.png",
+    "./icons/maskable-192.png",
+    "./icons/maskable-512.png",
+    "./css/components.css",
+    "./css/effects.css",
+    "./css/layout.css",
+    "./css/tokens.css",
+    "./js/app.js",
+    "./js/commands.js",
+    "./js/dialog.js",
+    "./js/dom-overlay.js",
+    "./js/drafts.js",
+    "./js/elements.js",
+    "./js/exporter.js",
+    "./js/files.js",
+    "./js/history.js",
+    "./js/inspector.js",
+    "./js/interaction.js",
+    "./js/keyboard.js",
+    "./js/layers.js",
+    "./js/media.js",
+    "./js/minimap.js",
+    "./js/model.js",
+    "./js/pages.js",
+    "./js/palette.js",
+    "./js/pwa.js",
+    "./js/radial-toolbar.js",
+    "./js/render.js",
+    "./js/settings.js",
+    "./js/status.js",
+    "./js/storage.js",
+    "./js/svg-import.js",
+    "./js/toolbar.js",
+    "./js/tools.js",
+    "./js/tooltip.js",
+    "./js/util.js",
+    "./js/viewport.js",
+    "./js/zoom.js"
+  ];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    // 单个资源失败不阻断安装
+    await Promise.all(ASSETS.map(async (url) => {
+      try {
+        await cache.add(new Request(url, { cache: 'reload' }));
+      } catch (err) {
+        // 忽略：下次访问仍会走 fetch 回填
+      }
+    }));
+    // 不自动 skipWaiting：等用户在应用里确认后再切换版本，避免正在编辑的内容被换掉
+  })());
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+
+  // 导航请求：网络优先，失败回退缓存（有网拿最新，没网用本地缓存）
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put('./index.html', copy));
+          return res;
+        })
+        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
+    );
+    return;
+  }
+
+  // 静态资源：先给缓存、后台再更新（stale-while-revalidate）
+  // 网络优先会让每次启动都要等网络往返；离线时更是先失败再回落缓存，首屏明显变慢。
+  e.respondWith(
+    caches.open(CACHE).then(async (cache) => {
+      const cached = await cache.match(req);
+      const network = fetch(req).then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          // 用 waitUntil 保住这次写入：否则 SW 在 put 完成前被终止，缓存就白更新了
+          e.waitUntil(cache.put(req, copy));
+        }
+        return res;
+      }).catch(() => null);
+      if (cached) { e.waitUntil(network); return cached; }
+      const res = await network;
+      return res || new Response('离线且没有缓存', { status: 504, statusText: 'Offline' });
+    })
+  );
+});

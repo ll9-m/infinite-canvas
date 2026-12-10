@@ -284,6 +284,12 @@
       App.el.stSave.style.color = isError ? 'var(--color-danger)' : '';
     };
 
+    /* 离线缓存：注册 Service Worker（需安全上下文，不可用时静默跳过） */
+    if (App.pwa) {
+      App.pwa.register();
+      App.pwa.startupCheck();
+    }
+
     /* 存储后端就绪 → 恢复草稿库 → 首次渲染 */
     App.storage.init().then(function () {
       App.draft.init();
