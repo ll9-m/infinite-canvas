@@ -364,6 +364,61 @@ html[data-toolbar="disc"] #app {
   color: var(--color-muted);
 }
 
+.draft-check {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 0 2px 0 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+/* 批量操作条 */
+.draft-batch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+}
+
+.draft-batch[hidden] {
+  display: none;
+}
+
+.draft-batch-count {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  margin-right: auto;
+}
+
+.draft-batch-btn {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.draft-batch-btn:hover {
+  background: var(--color-card-hover);
+  color: var(--color-text);
+}
+
+.draft-batch-btn.is-danger:hover {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: #fff;
+}
+
 .draft-row-act {
   flex: 0 0 auto;
   height: 24px;

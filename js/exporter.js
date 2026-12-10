@@ -333,6 +333,62 @@
     App.toast('已导出草稿「' + entry.name + '」');
   };
 
+  /* 导出选中的若干草稿为一个草稿库文件（草稿库多选批量导出用） */
+  exporter.exportDraftsSubset = function (entries) {
+    if (!entries || !entries.length) return;
+    var drafts = entries.map(function (d) {
+      return {
+        id: d.id,
+        name: d.name,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+        doc: App.model.serialize(d.doc)
+      };
+    });
+    var out = {
+      kind: 'library',
+      version: 1,
+      app: 'infinite-canvas-prototype',
+      exportedAt: new Date().toISOString(),
+      activeId: drafts[0].id,
+      drafts: drafts
+    };
+    App.storage.downloadText(
+      '草稿库-' + drafts.length + '个-' + App.fileStamp() + '.json',
+      JSON.stringify(out, null, 2),
+      'application/json;charset=utf-8'
+    );
+    App.toast('已导出 ' + drafts.length + ' 个草稿');
+  };
+
+  /* 导出选中的若干草稿为一个草稿库文件（草稿库多选批量导出用） */
+  exporter.exportDraftsSubset = function (entries) {
+    if (!entries || !entries.length) return;
+    var drafts = entries.map(function (d) {
+      return {
+        id: d.id,
+        name: d.name,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+        doc: App.model.serialize(d.doc)
+      };
+    });
+    var out = {
+      kind: 'library',
+      version: 1,
+      app: 'infinite-canvas-prototype',
+      exportedAt: new Date().toISOString(),
+      activeId: drafts[0].id,
+      drafts: drafts
+    };
+    App.storage.downloadText(
+      '草稿库-' + drafts.length + '个-' + App.fileStamp() + '.json',
+      JSON.stringify(out, null, 2),
+      'application/json;charset=utf-8'
+    );
+    App.toast('已导出 ' + drafts.length + ' 个草稿');
+  };
+
   /* 导出指定页面为单页 JSON 草稿（页面多选批量导出用） */
   exporter.exportJSONForPage = function (page) {
     if (!page) return;

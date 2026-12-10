@@ -228,6 +228,32 @@
     bar.appendChild(addBtn);
     wrap.appendChild(bar);
 
+    /* ---------- 批量操作条（多选） ---------- */
+    var picked = {};   /* 已勾选的草稿 id */
+
+    var batch = document.createElement('div');
+    batch.className = 'draft-batch';
+    batch.hidden = true;
+
+    var batchCount = document.createElement('span');
+    batchCount.className = 'draft-batch-count';
+    batch.appendChild(batchCount);
+
+    function batchBtn(label, danger) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'draft-batch-btn' + (danger ? ' is-danger' : '');
+      b.textContent = label;
+      batch.appendChild(b);
+      return b;
+    }
+
+    var selAllBtn = batchBtn('全选');
+    var expBatchBtn = batchBtn('批量导出');
+    var delBatchBtn = batchBtn('批量删除', true);
+    var clearBatchBtn = batchBtn('取消选择');
+    wrap.appendChild(batch);
+
     var count = document.createElement('div');
     count.className = 'draft-library-count';
     wrap.appendChild(count);
@@ -254,6 +280,23 @@
       return items;
     }
 
+    var ctx = { picked: picked, updateBatch: updateBatch };
+
+    function updateBatch() {
+      var ids = Object.keys(picked);
+      batch.hidden = ids.length === 0;
+      batchCount.textContent = '已选 ' + ids.length + ' 个草稿';
+      Array.prototype.forEach.call(list.querySelectorAll('.draft-check'), function (c) {
+        c.checked = !!picked[c.getAttribute('data-id')];
+      });
+    }
+
+    function pickedList() {
+      return App.state.drafts.filter(function (d) {
+        return picked[d.id];
+      });
+    }
+
     function renderList(listEl) {
       listEl.innerHTML = '';
       var items = visibleList();
@@ -270,9 +313,57 @@
       }
 
       items.forEach(function (d) {
-        listEl.appendChild(buildRow(d, listEl, renderList));
+        listEl.appendChild(buildRow(d, listEl, renderList, ctx));
       });
+      updateBatch();
     }
+
+    selAllBtn.addEventListener('click', function () {
+      var all = App.state.drafts;
+      var allPicked = all.length > 0 && all.every(function (d) { return picked[d.id]; });
+      /* 就地清空：ctx.picked 持有同一个对象引用，不能重新赋值 */
+      Object.keys(picked).forEach(function (k) { delete picked[k]; });
+      if (!allPicked) {
+        all.forEach(function (d) { picked[d.id] = true; });
+      }
+      renderList(list);
+    });
+
+    clearBatchBtn.addEventListener('click', function () {
+      Object.keys(picked).forEach(function (k) { delete picked[k]; });
+      renderList(list);
+    });
+
+    expBatchBtn.addEventListener('click', function () {
+      var entries = pickedList();
+      if (!entries.length) {
+        App.toast('请先勾选要导出的草稿');
+        return;
+      }
+      if (App.exporter.exportDraftsSubset) App.exporter.exportDraftsSubset(entries);
+    });
+
+    delBatchBtn.addEventListener('click', function () {
+      var entries = pickedList();
+      if (!entries.length) {
+        App.toast('请先勾选要删除的草稿');
+        return;
+      }
+      App.dialog.confirm({
+        title: '批量删除草稿',
+        message: '确定删除选中的 ' + entries.length + ' 个草稿？它们的所有页面都会一并删除。',
+        okLabel: '删除',
+        danger: true
+      }).then(function (yes) {
+        if (!yes) return;
+        var removed = 0;
+        entries.forEach(function (d) {
+          if (App.draft.remove(d.id)) removed += 1;
+        });
+        App.dialog.close();
+        App.toast(removed ? '已删除 ' + removed + ' 个草稿' : '至少保留一个草稿', removed === 0);
+      });
+    });
 
     renderList(list);
 
@@ -284,11 +375,28 @@
     });
   };
 
-  function buildRow(d, listEl, rerender) {
+  function buildRow(d, listEl, rerender, ctx) {
     var row = document.createElement('div');
     row.className = 'draft-row';
     row.setAttribute('data-draft-id', d.id);
     if (d.id === App.state.draftId) row.classList.add('is-active');
+
+    /* 多选勾选框 */
+    var check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'draft-check';
+    check.setAttribute('data-id', d.id);
+    check.setAttribute('aria-label', '选择草稿 ' + d.name);
+    check.addEventListener('click', function (e) {
+      e.stopPropagation();
+    });
+    check.addEventListener('change', function () {
+      if (!ctx) return;
+      if (check.checked) ctx.picked[d.id] = true;
+      else delete ctx.picked[d.id];
+      ctx.updateBatch();
+    });
+    row.appendChild(check);
 
     /* 首页缩略图 */
     var thumb = document.createElement('canvas');
