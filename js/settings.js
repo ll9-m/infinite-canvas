@@ -27,7 +27,9 @@
     autoSelect: true,       /* 绘制完成后是否自动选中对象 */
     autoSelectTools: null,  /* 按工具的自动选中偏好（null = 全部自动） */
     favorites: [],          /* 圆盘工具栏收藏夹（命令 id 列表） */
-    storageMode: 'auto'     /* 草稿库存储后端：auto | idb | local | files */
+    storageMode: 'auto',    /* 草稿库存储后端：auto | idb | local | files */
+    zoomMin: 5,             /* 最小缩放（百分比） */
+    zoomMax: 800            /* 最大缩放（百分比） */
   };
 
   var values = null;
@@ -275,6 +277,78 @@
     return wrap;
   }
 
+  /* ---------- 缩放范围 ---------- */
+
+  function zoomLabel() {
+    return (settings.get('zoomMin') || 5) + '% – ' + (settings.get('zoomMax') || 800) + '%';
+  }
+
+  function buildZoomPref() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('zoom', '缩放范围', zoomLabel(), function (body) {
+      var wrap = document.createElement('div');
+      wrap.className = 'set-inline set-inline-zoom';
+
+      var minBox = document.createElement('label');
+      minBox.className = 'set-field';
+      var minText = document.createElement('span');
+      minText.textContent = '最小';
+      var minIn = document.createElement('input');
+      minIn.type = 'number';
+      minIn.className = 'set-number';
+      minIn.min = '1';
+      minIn.max = '100';
+      minIn.step = '1';
+      minIn.value = String(settings.get('zoomMin') || 5);
+      minIn.setAttribute('aria-label', '最小缩放百分比');
+      minBox.appendChild(minText);
+      minBox.appendChild(minIn);
+
+      var maxBox = document.createElement('label');
+      maxBox.className = 'set-field';
+      var maxText = document.createElement('span');
+      maxText.textContent = '最大';
+      var maxIn = document.createElement('input');
+      maxIn.type = 'number';
+      maxIn.className = 'set-number';
+      maxIn.min = '100';
+      maxIn.max = '8000';
+      maxIn.step = '10';
+      maxIn.value = String(settings.get('zoomMax') || 800);
+      maxIn.setAttribute('aria-label', '最大缩放百分比');
+      maxBox.appendChild(maxText);
+      maxBox.appendChild(maxIn);
+
+      wrap.appendChild(minBox);
+      wrap.appendChild(maxBox);
+      body.appendChild(wrap);
+
+      function commit() {
+        var lo = parseInt(minIn.value, 10);
+        var hi = parseInt(maxIn.value, 10);
+        if (!isFinite(lo) || !isFinite(hi)) return;
+        lo = Math.max(1, Math.min(100, lo));
+        hi = Math.max(lo + 1, Math.min(8000, hi));
+        minIn.value = String(lo);
+        maxIn.value = String(hi);
+        settings.set('zoomMin', lo);
+        settings.set('zoomMax', hi);
+        if (App.applyZoomLimits) App.applyZoomLimits();
+        setItemValue('zoom', zoomLabel());
+      }
+      minIn.addEventListener('change', commit);
+      maxIn.addEventListener('change', commit);
+
+      var tip = document.createElement('p');
+      tip.className = 'set-hint';
+      tip.textContent = '画布缩放的上下限。滚轮缩放、+/- 快捷键、状态栏百分比输入都会受此范围约束；超出范围时自动夹回区间内。';
+      body.appendChild(tip);
+    }));
+
+    return frag;
+  }
+
   function buildAppearance() {
     var frag = document.createDocumentFragment();
 
@@ -304,6 +378,8 @@
     }));
 
     /* ③ 自动保存（工具栏中没有对应按钮，不重复） */
+    frag.appendChild(buildZoomPref());
+
     frag.appendChild(item('autosave', '自动保存', settings.get('autoSave') ? '开启' : '关闭', function (body) {
       body.appendChild(toggleRow('保存草稿到本地', settings.get('autoSave'), function (v) {
         settings.set('autoSave', v);

@@ -304,7 +304,8 @@
     App.el.zoomInput.addEventListener('change', function () {
       var v = parseFloat(App.el.zoomInput.value);
       if (!isFinite(v)) return;
-      var target = Math.min(8, Math.max(0.05, v / 100));
+      var lim = App.viewport.limits();
+      var target = Math.min(lim.max, Math.max(lim.min, v / 100));
       App.viewport.setScaleAt(target, App.viewport.width / 2, App.viewport.height / 2);
       App.onViewportChanged();
     });

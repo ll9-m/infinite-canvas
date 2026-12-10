@@ -8,8 +8,22 @@
   var MIN_SCALE = 0.05;
   var MAX_SCALE = 8;
 
-  viewport.MIN_SCALE = MIN_SCALE;
-  viewport.MAX_SCALE = MAX_SCALE;
+  viewport.MIN_SCALE = MIN_SCALE;   /* 默认下限 */
+  viewport.MAX_SCALE = MAX_SCALE;   /* 默认上限 */
+
+  /* 当前生效的缩放范围：可在「设置 → 缩放范围」里自定义 */
+  viewport.limits = function () {
+    var lo = MIN_SCALE;
+    var hi = MAX_SCALE;
+    if (App.settings && App.settings.get) {
+      var mn = parseFloat(App.settings.get('zoomMin'));
+      var mx = parseFloat(App.settings.get('zoomMax'));
+      if (isFinite(mn) && mn > 0) lo = mn / 100;
+      if (isFinite(mx) && mx > 0) hi = mx / 100;
+    }
+    if (hi <= lo) hi = lo * 2;
+    return { min: lo, max: hi };
+  };
 
   viewport.scale = 1;
   viewport.offsetX = 0;
@@ -40,7 +54,8 @@
 
   /* 以屏幕点为锚点设置缩放：锚点下的世界坐标保持不动 */
   viewport.setScaleAt = function (newScale, sx, sy) {
-    var s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
+    var lim = viewport.limits();
+    var s = Math.min(lim.max, Math.max(lim.min, newScale));
     if (s === viewport.scale) return false;
     var anchor = viewport.toWorld(sx, sy);
     viewport.scale = s;
@@ -101,7 +116,8 @@
     var availW = Math.max(1, viewport.width - pad * 2);
     var availH = Math.max(1, viewport.height - pad * 2);
     var s = Math.min(availW / box.w, availH / box.h);
-    s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
+    var lim = viewport.limits();
+    s = Math.min(lim.max, Math.max(lim.min, s));
     viewport.scale = s;
     viewport.offsetX = box.x - (viewport.width / s - box.w) / 2;
     viewport.offsetY = box.y - (viewport.height / s - box.h) / 2;

@@ -275,6 +275,7 @@
 
     App.renderToolbar();
     App.bindToolbar();
+    if (App.applyZoomLimits) App.applyZoomLimits();
     App.initInspector();
     bindGlobalEvents();
 

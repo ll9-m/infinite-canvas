@@ -919,6 +919,22 @@ body.has-modal {
   gap: var(--space-2);
 }
 
+.set-inline-zoom {
+  gap: var(--space-3);
+}
+
+.set-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.set-field .set-number {
+  width: 84px;
+}
+
 .set-range {
   width: 140px;
   accent-color: var(--color-primary);
