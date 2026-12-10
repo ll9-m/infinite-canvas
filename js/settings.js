@@ -166,7 +166,8 @@
   function item(id, title, valueText, buildBody) {
     var section = document.createElement('section');
     section.className = 'set-item';
-    if (openItems[id] === undefined) openItems[id] = true;
+    /* 默认全部折叠，由用户手动点击标题展开 */
+    if (openItems[id] === undefined) openItems[id] = false;
 
     var head = document.createElement('button');
     head.type = 'button';
@@ -369,7 +370,7 @@
   function buildAbout() {
     var frag = document.createDocumentFragment();
 
-    frag.appendChild(item('about', '关于无限画布', 'v1.2.0', function (body) {
+    frag.appendChild(item('about', '关于无限画布', 'v' + App.VERSION, function (body) {
       var desc = document.createElement('p');
       desc.className = 'set-about-desc';
       desc.textContent = '无限画布 —— 一个零构建、零依赖、可离线运行的 Web 板书原型。画布可无限延展，草稿数量与每页页数均不设上限，支持思维导图、SVG 矢量导入导出与圆盘工具栏。';
@@ -812,7 +813,7 @@
 
   function updatePwaStatus(el) {
     var s = App.pwa ? App.pwa.status() : {};
-    var txt = '版本 v' + (App.pwa ? App.pwa.VERSION : '1.0.0');
+    var txt = '版本 v' + App.VERSION;
     if (s.updateAvailable) txt += ' · 有新版本待安装';
     else if (s.controlled) txt += ' · 离线缓存已就绪';
     else if (s.supported && s.secure) txt += ' · 正在准备离线缓存';
@@ -881,6 +882,11 @@
     content.className = 'settings-content';
     content.setAttribute('role', 'group');
     content.setAttribute('aria-label', '设置项');
+
+    var tip = document.createElement('p');
+    tip.className = 'set-hint set-top-tip';
+    tip.textContent = '点击各项标题展开或折叠。';
+    content.appendChild(tip);
 
     content.appendChild(buildAppearance());
     content.appendChild(buildInspectorPref());
