@@ -26,7 +26,8 @@
     selectionBox: 'always', /* always | off：是否显示选中框与手柄 */
     autoSelect: true,       /* 绘制完成后是否自动选中对象 */
     autoSelectTools: null,  /* 按工具的自动选中偏好（null = 全部自动） */
-    favorites: []           /* 圆盘工具栏收藏夹（命令 id 列表） */
+    favorites: [],          /* 圆盘工具栏收藏夹（命令 id 列表） */
+    storageMode: 'auto'     /* 草稿库存储后端：auto | idb | local | files */
   };
 
   var values = null;
@@ -721,6 +722,84 @@
     return '默认';
   }
 
+  /* ---------- 存储 ---------- */
+
+  function storageModeLabel() {
+    var m = settings.get('storageMode') || 'auto';
+    if (m === 'idb') return 'IndexedDB';
+    if (m === 'local') return '浏览器存储';
+    if (m === 'files') return '本地文件夹';
+    return '自动';
+  }
+
+  function formatBytes(n) {
+    if (!n) return '0 MB';
+    if (n > 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    return (n / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  function updateStorageUsage(el) {
+    if (!el) return;
+    el.textContent = '正在读取容量…';
+    App.storage.usage().then(function (info) {
+      var txt = '当前后端：' + info.label;
+      if (info.quota) txt += ' · 已用 ' + formatBytes(info.used) + ' / 可用 ' + formatBytes(info.quota);
+      else txt += ' · 容量由浏览器决定';
+      el.textContent = txt;
+    }).catch(function () {
+      el.textContent = '无法读取容量信息';
+    });
+  }
+
+  function buildStoragePref() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('storage', '存储', storageModeLabel(), function (body) {
+      body.appendChild(radioGroup('设置-存储', [
+        { value: 'auto', label: '自动（推荐）', hint: '优先 IndexedDB，不可用时回落到浏览器存储' },
+        { value: 'idb', label: 'IndexedDB', hint: '容量通常可达数 GB，速度最快' },
+        { value: 'local', label: '浏览器本地存储', hint: '约 5MB，兼容性最好' },
+        { value: 'files', label: '本地文件夹', hint: '草稿直接写进你选的硬盘文件夹，容量只受磁盘限制' }
+      ], settings.get('storageMode') || 'auto', function (v) {
+        settings.set('storageMode', v);
+        App.storage.switchMode(v).then(function () {
+          setItemValue('storage', storageModeLabel());
+          updateStorageUsage(usage);
+          App.toast('已切换到' + App.storage.backendLabel());
+        });
+      }));
+
+      var usage = document.createElement('div');
+      usage.className = 'set-usage';
+      body.appendChild(usage);
+      updateStorageUsage(usage);
+
+      var pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'tb-btn tb-btn-text';
+      pick.textContent = '选择本地文件夹…';
+      pick.addEventListener('click', function () {
+        App.storage.pickFolder().then(function (ok) {
+          if (!ok) return;
+          settings.set('storageMode', 'files');
+          App.storage.switchMode('files').then(function () {
+            setItemValue('storage', storageModeLabel());
+            updateStorageUsage(usage);
+          });
+        });
+      });
+      body.appendChild(pick);
+
+      var tip = document.createElement('p');
+      tip.className = 'set-hint';
+      tip.textContent = '本地文件夹模式需要通过 http://localhost 打开页面（双击 index.html 时浏览器会禁用文件访问 API）；' +
+        '浏览器会记住你选择的文件夹，下次打开自动恢复。切换后端时当前草稿库会一并迁移，不会丢内容。';
+      body.appendChild(tip);
+    }));
+
+    return frag;
+  }
+
   var BUILDERS = {
     appearance: buildAppearance,
     order: buildOrder,
@@ -740,6 +819,7 @@
     content.appendChild(buildAppearance());
     content.appendChild(buildInspectorPref());
     content.appendChild(buildSelectionPref());
+    content.appendChild(buildStoragePref());
     content.appendChild(buildOrder());
     content.appendChild(buildAbout());
 

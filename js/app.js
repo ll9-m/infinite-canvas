@@ -221,8 +221,7 @@
     App.el.draftSwitch = App.$('draft-switch');
     App.el.draftName = App.$('draft-name');
 
-    /* 草稿库：恢复全部草稿（草稿数量不设上限） */
-    App.draft.init();
+    /* 草稿库：等存储后端就绪后再恢复（IndexedDB / 本地文件夹需要异步） */
 
     App.render.init(App.el.canvas);
     App.overlay.init(App.el.overlay);
@@ -230,6 +229,11 @@
     App.keyboard.init();
     App.minimap.init(App.$('minimap-canvas'));
     App.tooltip.init();
+
+    /* 草稿库数据稍后由 storage.init() 恢复；先用空文档占位，
+       避免异步恢复期间有模块访问到 null 文档 */
+    App.state.doc = App.model.createDoc();
+    App.state.currentPageId = App.state.doc.pages[0].id;
 
     /* 设置：应用已保存的偏好（主题 / 工具栏样式 / 面板收起等） */
     App.settings.applyAll();
@@ -280,16 +284,27 @@
       App.el.stSave.style.color = isError ? 'var(--color-danger)' : '';
     };
 
-    App.setTool('select');
-    App.updateHint();
-    App.onDocumentChanged();
-    App.updateHistoryUI();
-    App.render.resize();
+    /* 存储后端就绪 → 恢复草稿库 → 首次渲染 */
+    App.storage.init().then(function () {
+      App.draft.init();
+      App.setTool('select');
+      App.updateHint();
+      App.onDocumentChanged();
+      App.updateHistoryUI();
+      App.render.resize();
 
-    /* 首帧后隐藏提示条 */
-    setTimeout(function () {
-      if (App.el.stageHint) App.el.stageHint.hidden = true;
-    }, 4000);
+      /* 首帧后隐藏提示条 */
+      setTimeout(function () {
+        if (App.el.stageHint) App.el.stageHint.hidden = true;
+      }, 4000);
+    }).catch(function (err) {
+      App.toast('存储初始化失败：' + (err && err.message ? err.message : '未知错误'), true);
+      App.draft.init();
+      App.setTool('select');
+      App.updateHint();
+      App.onDocumentChanged();
+      App.render.resize();
+    });
   };
 
   if (document.readyState === 'loading') {

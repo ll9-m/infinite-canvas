@@ -408,7 +408,8 @@
   /* ---------- 启动 ---------- */
 
   draft.init = function () {
-    var registry = App.storage.loadDrafts();
+    /* 草稿库数据已由 storage.init() 预读并缓存 */
+    var registry = App.storage.cached;
     if (registry && registry.drafts.length) {
       App.state.drafts = registry.drafts;
       App.state.draftId = registry.activeId;

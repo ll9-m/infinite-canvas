@@ -344,8 +344,19 @@
     var existing = App.el.pageStrip.querySelectorAll('.page-thumb');
     var wanted = doc.pages.length;
 
-    /* 数量变化时重建结构 */
-    if (existing.length !== wanted) {
+    /* 数量或页面 id 变化时重建结构。
+       缩略图的事件闭包捕获了创建时的页面对象，文档整体替换后必须重建，
+       否则选中 / 切换会作用在已不存在的页面上。 */
+    var rebuild = existing.length !== wanted;
+    if (!rebuild) {
+      for (var i = 0; i < wanted; i++) {
+        if (existing[i].dataset.pageId !== doc.pages[i].id) {
+          rebuild = true;
+          break;
+        }
+      }
+    }
+    if (rebuild) {
       App.el.pageStrip.innerHTML = '';
       doc.pages.forEach(function (page, index) {
         var thumb = document.createElement('div');

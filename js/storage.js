@@ -1,93 +1,70 @@
-/* storage.js — localStorage 自动保存 + 课件 JSON 导入导出 */
+/* storage.js — 草稿库存储层：三种后端可切换
+   ① local —— 浏览器 localStorage（约 5MB，兼容性最好，双击 index.html 即可用）
+   ② idb   —— IndexedDB（容量大得多；file:// 下部分浏览器会禁用）
+   ③ files —— 本地文件夹（File System Access API，数据写进用户自己的硬盘，容量只受磁盘限制）
+
+   统一异步接口：
+     storage.init(mode?)   -> Promise<后端名>
+     storage.loadDrafts() -> Promise<{activeId, drafts}|null>
+     storage.saveDrafts(p)-> Promise<boolean>
+     storage.usage()       -> Promise<{used, quota, label}>
+*/
 (function (global) {
   'use strict';
 
   var App = global.App || (global.App = {});
   var storage = (App.storage = {});
 
-  var KEY = 'seewo-canvas:doc';        /* 旧版单草稿键，仅用于迁移 */
-  var DRAFTS_KEY = 'infinite-canvas:drafts';  /* 草稿库注册表 */
+  var LOCAL_KEY = 'infinite-canvas:drafts';
+  var LEGACY_KEY = 'seewo-canvas:doc';   /* 旧版单草稿键，仅用于迁移 */
+  var DB_NAME = 'infinite-canvas';
+  var DB_VERSION = 1;
+  var LIB_STORE = 'library';
+  var HANDLE_STORE = 'handles';
+  var DIR_KEY = 'dir';
+  var LIB_FILE = '草稿库.json';
   var SAVE_DELAY = 400;
 
   var timer = null;
   var lastError = null;
 
-  storage.onStatus = null; /* function(statusText, isError) */
+  storage.mode = 'local';        /* 当前后端：local | idb | files */
+  storage.cached = null;         /* 最近一次载入的草稿库 */
+  storage.detail = '';           /* 后端补充说明（如文件夹路径） */
+  storage.onStatus = null;       /* function(statusText, isError) */
 
   function setStatus(text, isError) {
     lastError = isError ? text : null;
     if (typeof storage.onStatus === 'function') storage.onStatus(text, isError);
   }
 
-  storage.scheduleSave = function (getDoc) {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(function () {
-      timer = null;
-      storage.saveNow(getDoc);
-    }, SAVE_DELAY);
-  };
+  /* ---------- localStorage 后端 ---------- */
 
-  storage.saveNow = function (getPayload) {
-    try {
-      var payload = typeof getPayload === 'function' ? getPayload() : getPayload;
-      if (!payload) return false;
-      var json = JSON.stringify(payload);
-      global.localStorage.setItem(DRAFTS_KEY, json);
-      setStatus('已保存 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }), false);
-      return true;
-    } catch (err) {
-      var quota = err && (err.name === 'QuotaExceededError' || err.code === 22);
-      var msg = quota
-        ? '本地存储已满，请导出草稿 JSON 后清理旧数据'
-        : '本地保存失败：' + (err && err.message ? err.message : '未知错误');
-      setStatus(msg, true);
-      if (typeof App.toast === 'function') {
-        App.toast(msg, true);
-      }
-      return false;
-    }
-  };
-
-  /* 读取草稿库；没有注册表时尝试迁移旧版单草稿数据 */
-  storage.loadDrafts = function () {
+  function localRead() {
     var raw = null;
     try {
-      raw = global.localStorage.getItem(DRAFTS_KEY);
+      raw = global.localStorage.getItem(LOCAL_KEY);
     } catch (err) {
       return null;
     }
     if (!raw) return migrateLegacy();
     try {
-      var parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.drafts) || !parsed.drafts.length) return null;
-      var drafts = [];
-      parsed.drafts.forEach(function (item) {
-        var check = App.model.validate(item.doc);
-        if (!check.ok) return;
-        drafts.push({
-          id: item.id || ('d' + drafts.length),
-          name: item.name || ('草稿 ' + (drafts.length + 1)),
-          createdAt: item.createdAt || Date.now(),
-          updatedAt: item.updatedAt || Date.now(),
-          doc: check.doc
-        });
-      });
-      if (!drafts.length) return null;
-      var activeId = parsed.activeId;
-      var found = false;
-      drafts.forEach(function (d) { if (d.id === activeId) found = true; });
-      if (!found) activeId = drafts[0].id;
-      return { activeId: activeId, drafts: drafts };
+      return normalize(JSON.parse(raw));
     } catch (err) {
       return null;
     }
-  };
+  }
+
+  function localWrite(payload) {
+    global.localStorage.setItem(LOCAL_KEY, JSON.stringify(payload));
+    return true;
+  }
 
   /* 旧版（单草稿）数据迁移为草稿库中的第一个草稿 */
   function migrateLegacy() {
     var raw = null;
     try {
-      raw = global.localStorage.getItem(KEY);
+      raw = global.localStorage.getItem(LEGACY_KEY);
     } catch (err) {
       return null;
     }
@@ -110,8 +87,351 @@
     }
   }
 
-  storage.hasError = function () {
-    return !!lastError;
+  /* ---------- IndexedDB 后端 ---------- */
+
+  function openDB() {
+    return new Promise(function (resolve, reject) {
+      if (!global.indexedDB) {
+        reject(new Error('当前环境不支持 IndexedDB'));
+        return;
+      }
+      var req = global.indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(LIB_STORE)) db.createObjectStore(LIB_STORE);
+        if (!db.objectStoreNames.contains(HANDLE_STORE)) db.createObjectStore(HANDLE_STORE);
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error('打开数据库失败')); };
+      req.onblocked = function () { reject(new Error('数据库被其他标签页占用')); };
+    });
+  }
+
+  function idbPut(store, key, value) {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).put(value, key);
+        tx.oncomplete = function () { db.close(); resolve(true); };
+        tx.onerror = function () { db.close(); reject(tx.error || new Error('写入失败')); };
+        tx.onabort = function () { db.close(); reject(tx.error || new Error('写入中断')); };
+      });
+    });
+  }
+
+  function idbGet(store, key) {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(store, 'readonly');
+        var req = tx.objectStore(store).get(key);
+        req.onsuccess = function () { db.close(); resolve(req.result); };
+        req.onerror = function () { db.close(); reject(req.error || new Error('读取失败')); };
+      });
+    });
+  }
+
+  function idbDelete(store, key) {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).delete(key);
+        tx.oncomplete = function () { db.close(); resolve(true); };
+        tx.onerror = function () { db.close(); reject(tx.error); };
+      });
+    });
+  }
+
+  function idbReadLibrary() {
+    return idbGet(LIB_STORE, 'drafts').then(function (data) {
+      return data ? normalize(data) : null;
+    });
+  }
+
+  function idbWriteLibrary(payload) {
+    return idbPut(LIB_STORE, 'drafts', payload).then(function () { return true; });
+  }
+
+  /* ---------- 本地文件夹后端（File System Access API） ---------- */
+
+  var dirHandle = null;
+
+  function filesAvailable() {
+    return typeof global.showDirectoryPicker === 'function';
+  }
+
+  function ensurePermission(interactive) {
+    if (!dirHandle) return Promise.resolve(false);
+    return dirHandle.queryPermission({ mode: 'readwrite' }).then(function (p) {
+      if (p === 'granted') return true;
+      if (!interactive) return false;
+      return dirHandle.requestPermission({ mode: 'readwrite' }).then(function (p2) {
+        return p2 === 'granted';
+      });
+    }).catch(function () {
+      return false;
+    });
+  }
+
+  /* 选择本地文件夹 */
+  storage.pickFolder = function () {
+    if (!filesAvailable()) {
+      App.toast('当前环境不支持本地文件夹（需用 http://localhost 打开页面）', true);
+      return Promise.resolve(false);
+    }
+    return global.showDirectoryPicker({ mode: 'readwrite' }).then(function (handle) {
+      dirHandle = handle;
+      return idbPut(HANDLE_STORE, DIR_KEY, handle).then(function () {
+        storage.detail = handle.name || '本地文件夹';
+        App.toast('已连接本地文件夹「' + storage.detail + '」');
+        return true;
+      });
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') return false;
+      App.toast('选择文件夹失败：' + (err && err.message ? err.message : '未知错误'), true);
+      return false;
+    });
+  };
+
+  /* 重新授权已保存的文件夹（需用户手势） */
+  storage.reconnectFolder = function () {
+    if (!dirHandle) return Promise.resolve(false);
+    return ensurePermission(true).then(function (ok) {
+      if (ok) App.toast('已重新连接本地文件夹');
+      else App.toast('未获得文件夹访问权限', true);
+      return ok;
+    });
+  };
+
+  storage.forgetFolder = function () {
+    dirHandle = null;
+    storage.detail = '';
+    return idbDelete(HANDLE_STORE, DIR_KEY).catch(function () { return false; });
+  };
+
+  function filesReadLibrary() {
+    if (!dirHandle) return Promise.resolve(null);
+    return ensurePermission(false).then(function (ok) {
+      if (!ok) return null;
+      return dirHandle.getFileHandle(LIB_FILE, { create: false }).then(function (fh) {
+        return fh.getFile();
+      }).then(function (file) {
+        return file.text();
+      }).then(function (text) {
+        if (!text) return null;
+        return normalize(JSON.parse(text));
+      }).catch(function () {
+        return null;   /* 文件不存在 */
+      });
+    });
+  }
+
+  function filesWriteLibrary(payload) {
+    if (!dirHandle) return Promise.resolve(false);
+    return ensurePermission(false).then(function (ok) {
+      if (!ok) return false;
+      return dirHandle.getFileHandle(LIB_FILE, { create: true }).then(function (fh) {
+        return fh.createWritable();
+      }).then(function (writable) {
+        return writable.write(JSON.stringify(payload, null, 2)).then(function () {
+          return writable.close();
+        });
+      }).then(function () {
+        return true;
+      });
+    });
+  }
+
+  /* ---------- 统一的草稿库结构 ---------- */
+
+  function normalize(raw) {
+    if (!raw || !Array.isArray(raw.drafts) || !raw.drafts.length) return null;
+    var drafts = [];
+    raw.drafts.forEach(function (item) {
+      var check = App.model.validate(item.doc);
+      if (!check.ok) return;
+      drafts.push({
+        id: item.id || ('d' + drafts.length),
+        name: item.name || ('草稿 ' + (drafts.length + 1)),
+        createdAt: item.createdAt || Date.now(),
+        updatedAt: item.updatedAt || Date.now(),
+        doc: check.doc
+      });
+    });
+    if (!drafts.length) return null;
+    var activeId = raw.activeId;
+    var found = false;
+    drafts.forEach(function (d) { if (d.id === activeId) found = true; });
+    if (!found) activeId = drafts[0].id;
+    return { activeId: activeId, drafts: drafts };
+  }
+
+  /* ---------- 后端选择 ---------- */
+
+  function detectMode() {
+    var saved = null;
+    try {
+      saved = App.settings && App.settings.get ? App.settings.get('storageMode') : null;
+    } catch (err) {
+      saved = null;
+    }
+    if (saved === 'local' || saved === 'idb' || saved === 'files') return saved;
+    return 'auto';
+  }
+
+  storage.backendLabel = function () {
+    if (storage.mode === 'idb') return 'IndexedDB（容量大）';
+    if (storage.mode === 'files') return '本地文件夹' + (storage.detail ? '「' + storage.detail + '」' : '');
+    return '浏览器本地存储（约 5MB）';
+  };
+
+  /* 初始化后端：选定并预读草稿库 */
+  storage.init = function (preferred) {
+    var want = preferred || detectMode();
+    var chain;
+
+    if (want === 'files') {
+      chain = idbGet(HANDLE_STORE, DIR_KEY).then(function (handle) {
+        dirHandle = handle || null;
+        if (handle) storage.detail = handle.name || '本地文件夹';
+        return filesReadLibrary();
+      }).then(function (data) {
+        if (data) {
+          storage.mode = 'files';
+          storage.cached = data;
+          return true;
+        }
+        /* 没有可读的文件夹 → 回落到本地副本 */
+        return localRead().then(function (local) {
+          storage.mode = 'local';
+          storage.cached = local;
+          storage.detail = '（本地文件夹未连接，先用浏览器存储）';
+          return true;
+        });
+      });
+    } else if (want === 'idb' || want === 'auto') {
+      chain = idbReadLibrary().then(function (data) {
+        storage.mode = 'idb';
+        storage.cached = data;
+        return true;
+      }).catch(function () {
+        /* IndexedDB 不可用（如 file:// 下的 Chrome）→ 回落 */
+        return localRead().then(function (local) {
+          storage.mode = 'local';
+          storage.cached = local;
+          return true;
+        });
+      });
+    } else {
+      chain = Promise.resolve(localRead()).then(function (local) {
+        storage.mode = 'local';
+        storage.cached = local;
+        return true;
+      });
+    }
+
+    return chain.catch(function (err) {
+      storage.mode = 'local';
+      storage.cached = null;
+      setStatus('存储初始化失败：' + (err && err.message ? err.message : '未知错误'), true);
+      return false;
+    }).then(function () {
+      setStatus('已保存 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }), false);
+      return storage.mode;
+    });
+  };
+
+  /* 切换后端：把当前草稿库迁移过去 */
+  storage.switchMode = function (mode) {
+    var payload = storage.cached;
+    var prev = storage.mode;
+    return storage.init(mode).then(function () {
+      if (!payload) return storage.mode;
+      return storage.saveDrafts(payload).then(function () {
+        App.toast('已切换到' + storage.backendLabel());
+        return storage.mode;
+      }).catch(function (err) {
+        storage.mode = prev;
+        App.toast('切换失败：' + (err && err.message ? err.message : '未知错误'), true);
+        return prev;
+      });
+    });
+  };
+
+  /* ---------- 读写接口 ---------- */
+
+  storage.loadDrafts = function () {
+    if (storage.cached) return Promise.resolve(storage.cached);
+    return storage.init().then(function () {
+      return storage.cached;
+    });
+  };
+
+  storage.saveDrafts = function (payload) {
+    if (!payload) return Promise.resolve(false);
+    storage.cached = payload;
+    var p;
+    if (storage.mode === 'idb') p = idbWriteLibrary(payload);
+    else if (storage.mode === 'files') p = filesWriteLibrary(payload);
+    else {
+      try {
+        localWrite(payload);
+        p = Promise.resolve(true);
+      } catch (err) {
+        p = Promise.reject(err);
+      }
+    }
+    return p.then(function (ok) {
+      setStatus('已保存 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }), false);
+      return ok !== false;
+    }).catch(function (err) {
+      var quota = err && (err.name === 'QuotaExceededError' || err.code === 22);
+      var msg = quota
+        ? '本地存储已满，请导出草稿 JSON 后清理旧数据'
+        : '本地保存失败：' + (err && err.message ? err.message : '未知错误');
+      setStatus(msg, true);
+      if (typeof App.toast === 'function') App.toast(msg, true);
+      return false;
+    });
+  };
+
+  storage.scheduleSave = function (getPayload) {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(function () {
+      timer = null;
+      var payload = typeof getPayload === 'function' ? getPayload() : getPayload;
+      storage.saveDrafts(payload);
+    }, SAVE_DELAY);
+  };
+
+  /* 立即保存（返回 Promise<boolean>） */
+  storage.saveNow = function (getPayload) {
+    var payload = typeof getPayload === 'function' ? getPayload() : getPayload;
+    return storage.saveDrafts(payload);
+  };
+
+  /* ---------- 容量信息 ---------- */
+
+  storage.usage = function () {
+    var p;
+    if (global.navigator && navigator.storage && navigator.storage.estimate) {
+      p = navigator.storage.estimate().then(function (est) {
+        return { used: est.usage || 0, quota: est.quota || 0 };
+      }).catch(function () {
+        return { used: 0, quota: 0 };
+      });
+    } else {
+      p = Promise.resolve({ used: 0, quota: 0 });
+    }
+    return p.then(function (info) {
+      info.label = storage.backendLabel();
+      info.mode = storage.mode;
+      return info;
+    });
+  };
+
+  /* 浏览器是否支持本地文件夹模式 */
+  storage.filesSupported = function () {
+    return filesAvailable();
   };
 
   /* ---------- 文件下载 / 上传 ---------- */
@@ -191,5 +511,5 @@
     });
   };
 
-  storage.KEY = DRAFTS_KEY;
+  storage.KEY = LOCAL_KEY;
 })(window);
