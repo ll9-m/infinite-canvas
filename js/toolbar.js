@@ -39,7 +39,7 @@
     chip.setAttribute('aria-label', cmd.label);
     chip.setAttribute('data-tip', cmd.tip || cmd.label);
     if (cmd.color) chip.style.setProperty('--color', cmd.color);
-    chip.innerHTML = App.commands.svg(cmd, 19);
+    chip.innerHTML = App.commands.svg(cmd, 24);
     unit.appendChild(chip);
 
     if (cmd.props === 'pen') {
