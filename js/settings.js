@@ -321,7 +321,7 @@
 
       var tbBox = document.createElement('div');
       tbBox.appendChild(radioGroup('设置-工具栏', [
-        { value: 'bar', label: '长条工具栏', hint: '顶部横排的 3D 色片工具条' },
+        { value: 'bar', label: '长条工具栏', hint: '顶部横排的色块工具条' },
         { value: 'disc', label: '圆盘工具栏', hint: '在鼠标处展开的环形菜单，滚轮切换目录' }
       ], settings.get('toolbarStyle'), function (v) {
         settings.set('toolbarStyle', v);

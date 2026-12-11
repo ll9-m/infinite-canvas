@@ -120,7 +120,7 @@ html[data-theme="light"] {
   --shadow-md: 0 4px 16px rgba(28, 25, 23, 0.14);
   --shadow-lg: 0 12px 40px rgba(28, 25, 23, 0.18);
 
-  /* 3D 色片：浅色主题下用深色描边与阴影 */
+  /* 色片：浅色主题下用深色描边与阴影 */
   --chip-edge: #1C1917;
   --chip-tip-bg: #FEF3C7;
   --chip-tip-fg: #1C1917;

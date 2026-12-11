@@ -135,7 +135,7 @@
   outline-offset: 2px;
 }
 
-/* 原生取色器已被 3D 色片调色板取代，仅保留为自定义颜色的入口 */
+/* 原生取色器已被色块调色板取代，仅保留为自定义颜色的入口 */
 .tb-color-hidden {
   position: absolute;
   width: 1px;
