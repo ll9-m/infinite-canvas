@@ -546,11 +546,19 @@
       desc.textContent = '零构建、零依赖、可离线运行的 Web 板书工具。画布无限延展，草稿与页数均不设上限。';
       body.appendChild(desc);
 
+      var notes = document.createElement('p');
+      notes.className = 'set-about-line';
+      notes.textContent = '本次更新（' + App.VERSION + '）：图层系统上线且图层跨类型交错；图形支持旋转 / 组合 / 锚点编辑；' +
+        '草稿库多选与批量操作；新增恢复默认 / 恢复出厂设置；调色板扩到 11 色；' +
+        '工具栏改为实心色块扁平风格，长条图标 24px、圆盘图标 34px。';
+      body.appendChild(notes);
+
       var feats = document.createElement('div');
       feats.className = 'set-about-links';
       [
         '无限延展画布', '无限草稿 · 每份草稿无限页', '思维导图',
-        'SVG 矢量导入导出', '圆盘 / 长条双工具栏', '本地自动保存'
+        'SVG 矢量导入导出', '圆盘 / 长条双工具栏', '图层与自由变换',
+        '多草稿库', '三种存储后端', '本地自动保存'
       ].forEach(function (text) {
         var span = document.createElement('span');
         span.className = 'set-about-tag';

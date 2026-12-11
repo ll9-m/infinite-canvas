@@ -1,6 +1,7 @@
 // Service Worker：预缓存应用外壳，离线可用
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史：
+//   v10 应用版本号升到 1.3.0；关于面板补更新说明
 //   v9 交互风格改为实心色块扁平风（悬停抬升 / 按下内缩）；图标放大；收紧工具栏间距
 //   v8 删除「手写转标准」笔型；曲线转直线改为折线化；调色板加黑色
 //   v7 图层跨类型交错、手写转标准、恢复出厂设置
@@ -10,7 +11,7 @@
 //   v3 缩放范围可自定义
 //   v2 增加 pwa.js 与图标；设置项默认折叠；版本号统一
 //   v1 首版：应用外壳预缓存；导航网络优先回退缓存；静态资源 stale-while-revalidate
-const CACHE = 'infinite-canvas-pwa-v9';
+const CACHE = 'infinite-canvas-pwa-v10';
 const PREFIX = 'infinite-canvas-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
     "./",
