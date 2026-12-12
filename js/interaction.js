@@ -157,8 +157,9 @@
 
   /* ---------- 选择 ---------- */
 
-  interaction.select = function (ids, additive) {
+  interaction.select = function (ids, additive, fromDraw) {
     var state = App.state;
+    state.selectionFromDraw = !!fromDraw;
 
     /* 组合：点击组内任一成员即选中整组 */
     if (state.group && state.group.length && !additive) {
@@ -195,6 +196,7 @@
   };
 
   interaction.clearSelection = function () {
+    App.state.selectionFromDraw = false;
     if (!App.state.selection.length) return;
     App.state.selection = [];
     App.onSelectionChanged();

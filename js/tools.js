@@ -74,6 +74,21 @@
 
   /* ---------- 指针事件 ---------- */
 
+  /* 移动按下：记录起点、位置快照与起始包围盒（吸附以它为基准） */
+  function beginMove(e, wp) {
+    mode = 'move';
+    pointerId = e.pointerId;
+    canvas.setPointerCapture(e.pointerId);
+    dragStart = wp;
+    dragCurrent = wp;
+    dragMoved = false;
+    dragOrigin = App.capturePositions(App.state.selection);
+    var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
+    dragOriginBox = App.model.boundsOf(page, App.state.selection);
+    e.preventDefault();
+    return true;
+  }
+
   /* 旋转手柄按下：记录旋转中心与起始角度 */
   function beginRotate(e, wp) {
     mode = 'rotate';
@@ -170,8 +185,10 @@
     var wp = worldPos(e);
     var tool = state.activeTool;
 
-    /* 已选中对象时，指针落在旋转 / 缩放手柄上要先抓手柄，
-       避免「再添加一个对象」被误触发（画笔 / 形状 / 文本 / 便签 / 图片 / 连线 / 思维导图） */
+    /* 添加类工具（画笔 / 形状 / 文本 / 便签 / 图片 / 连线 / 思维导图）下的优先级：
+       1. 旋转 / 缩放手柄
+       2. 已选中对象内部 —— 先移动，不再新建
+       3. 其余情况才真正落笔建对象 */
     if (tool !== 'select' && state.selection.length && !state.anchorEdit) {
       var grabHandle = App.interaction.hitHandle(sp.x, sp.y);
       if (grabHandle === 'rotate') {
@@ -180,6 +197,15 @@
       }
       if (grabHandle) {
         if (beginResize(e, grabHandle)) return;
+      }
+
+      /* 画笔刚画完会自动选中那一笔：此时指针往往还落在它身上，
+         若也走「移动优先」就没法连着画了，所以这一种情况仍然落笔。
+         按住 Alt 可以强制新建，方便在被选中的对象上继续画。 */
+      var penJustDrew = tool === 'pen' && state.selectionFromDraw;
+      var selHit = App.interaction.hitTest(wp.x, wp.y);
+      if (selHit && state.selection.indexOf(selHit.id) >= 0 && !penJustDrew && !e.altKey) {
+        if (beginMove(e, wp)) return;
       }
     }
 
@@ -303,16 +329,7 @@
       } else if (state.selection.indexOf(hit.id) === -1) {
         App.interaction.select([hit.id], false);
       }
-      mode = 'move';
-      pointerId = e.pointerId;
-      canvas.setPointerCapture(e.pointerId);
-      dragStart = wp;
-      dragCurrent = wp;
-      dragMoved = false;
-      dragOrigin = App.capturePositions(state.selection);
-      var mpage = App.model.currentPage(state.doc, state.currentPageId);
-      dragOriginBox = App.model.boundsOf(mpage, state.selection);
-      e.preventDefault();
+      beginMove(e, wp);
       return;
     }
 

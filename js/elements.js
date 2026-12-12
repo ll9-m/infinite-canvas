@@ -30,7 +30,7 @@
       }
     });
     /* 绘制完成后是否自动选中：可在设置里按工具控制 */
-    if (App.shouldAutoSelect()) App.interaction.select([element.id], false);
+    if (App.shouldAutoSelect()) App.interaction.select([element.id], false, true);
     App.onDocumentChanged();
   };
 

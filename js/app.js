@@ -12,6 +12,7 @@
     draftId: null,       /* 当前草稿 id */
     currentPageId: null,
     selection: [],
+    selectionFromDraw: false, /* 当前选中是否来自「刚画完自动选中」 */
     group: null,          /* 组合：被冻结在一起的一组元素 id */
     anchorEdit: null,     /* 锚点编辑：正在编辑锚点的形状 id */
     activeTool: 'select',
