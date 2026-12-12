@@ -779,14 +779,15 @@ body.has-modal {
 /* 设置面板里的按钮：顶栏的 .tb-btn 默认透明背景，落到面板里就看不见了，
    这里补上边框与底色，让按钮独立于面板背景 */
 .set-item-body .tb-btn-text {
-  border-color: var(--color-border-strong);
-  background: var(--color-card);
+  border-color: var(--surface-raised-edge);
+  background: var(--surface-raised);
   color: var(--color-text);
+  box-shadow: var(--shadow-sm);
 }
 
 .set-item-body .tb-btn-text:hover:not(:disabled) {
   border-color: var(--color-primary);
-  background: var(--color-card-hover);
+  background: var(--surface-raised-hover);
   color: var(--color-text);
 }
 
@@ -799,7 +800,8 @@ body.has-modal {
 .set-item-body .tb-btn-text.is-danger {
   border-color: var(--color-danger);
   color: var(--color-danger);
-  background: transparent;
+  background: var(--color-warning-bg);
+  box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.18), var(--shadow-sm);
 }
 
 .set-item-body .tb-btn-text.is-danger:hover:not(:disabled) {
@@ -1235,38 +1237,4 @@ body.has-modal {
 .page-panel {
   overflow: hidden;
   transition: width var(--dur-base) var(--ease);
-}
-
-/* 收起后仅保留一个竖向标签 */
-.panel-collapsed-toggle {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  writing-mode: vertical-rl;
-  padding: var(--space-3) 3px;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
-  border-left: none;
-  color: var(--color-muted);
-  font-size: var(--text-xs);
-  letter-spacing: 0.14em;
-  cursor: pointer;
-  z-index: 15;
-  display: none;
-}
-
-.workspace.panel-collapsed .panel-collapsed-toggle {
-  display: block;
-}
-
-.panel-collapsed-toggle:hover {
-  color: var(--color-text);
-  background: var(--color-card-hover);
-}
-
-.panel-collapsed-toggle:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
 }

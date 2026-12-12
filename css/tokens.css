@@ -86,6 +86,11 @@
   --chip-lift: 0 6px 18px rgba(0, 0, 0, 0.45);
   --chip-press: 0 2px 6px rgba(0, 0, 0, 0.35);
 
+  /* 抬升表面：比所在容器再高一层的按钮 / 卡片底色 */
+  --surface-raised: #35302C;
+  --surface-raised-hover: #423D38;
+  --surface-raised-edge: rgba(255, 255, 255, 0.22);
+
   /* 交互动效：悬停抬升、按下内缩 */
   --motion-lift: 180ms cubic-bezier(0.34, 1.4, 0.64, 1);
   --motion-press: 90ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -126,6 +131,9 @@ html[data-theme="light"] {
   --chip-tip-fg: #1C1917;
   --chip-neutral: #57534E;
   --chip-selected: #7C3AED;
+  --surface-raised: #E9E5E0;
+  --surface-raised-hover: #DDD8D2;
+  --surface-raised-edge: rgba(28, 25, 23, 0.26);
 
   color-scheme: light;
 }

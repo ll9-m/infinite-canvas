@@ -146,7 +146,10 @@
     if (workspace) workspace.classList.toggle('panel-collapsed', !!collapsed);
     var btns = document.querySelectorAll('[data-action="toggle-panel"]');
     Array.prototype.forEach.call(btns, function (btn) {
-      btn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
+      /* 状态栏按钮的按下态表示「页面列表已展开」，与「属性」按钮语义一致；
+         面板内的收起按钮沿用「已收起」语义 */
+      var isStatus = btn.classList.contains('status-btn');
+      btn.setAttribute('aria-pressed', (isStatus ? !collapsed : !!collapsed) ? 'true' : 'false');
     });
   };
 
@@ -545,13 +548,6 @@
       desc.className = 'set-about-desc';
       desc.textContent = '零构建、零依赖、可离线运行的 Web 板书工具。画布无限延展，草稿与页数均不设上限。';
       body.appendChild(desc);
-
-      var notes = document.createElement('p');
-      notes.className = 'set-about-line';
-      notes.textContent = '本次更新（' + App.VERSION + '）：图层系统上线且图层跨类型交错；图形支持旋转 / 组合 / 锚点编辑；' +
-        '草稿库多选与批量操作；新增恢复默认 / 恢复出厂设置；调色板扩到 11 色；' +
-        '工具栏改为实心色块扁平风格，长条图标 24px、圆盘图标 34px。';
-      body.appendChild(notes);
 
       var feats = document.createElement('div');
       feats.className = 'set-about-links';

@@ -10,29 +10,13 @@
 
   /* ---------- 命中测试 ---------- */
 
-  function distToSegment(px, py, x1, y1, x2, y2) {
-    var dx = x2 - x1;
-    var dy = y2 - y1;
-    var lenSq = dx * dx + dy * dy;
-    var t = lenSq === 0 ? 0 : ((px - x1) * dx + (py - y1) * dy) / lenSq;
-    t = Math.max(0, Math.min(1, t));
-    var cx = x1 + t * dx;
-    var cy = y1 + t * dy;
-    return Math.hypot(px - cx, py - cy);
-  }
-
-  function hitInk(el, wx, wy, tol) {
-    var pts = el.points || [];
-    if (!pts.length) return false;
-    if (pts.length === 1) {
-      return Math.hypot(wx - pts[0].x, wy - pts[0].y) <= tol;
-    }
-    for (var i = 0; i < pts.length - 1; i++) {
-      if (distToSegment(wx, wy, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= tol) {
-        return true;
-      }
-    }
-    return false;
+  /* 线条类对象（笔迹 / 连线 / 直线形状）改用包围盒判定：
+     指针落在对象框内即可选中并拖动，不再要求精确压在线条上 */
+  function inBox(x, y, box, pad) {
+    if (!box) return false;
+    var p = pad || 0;
+    return x >= box.x - p && x <= box.x + box.w + p &&
+      y >= box.y - p && y <= box.y + box.h + p;
   }
 
   function hitShape(el, wx, wy) {
@@ -42,7 +26,7 @@
     var h = Math.abs(el.h);
     switch (el.kind) {
       case 'line':
-        return distToSegment(wx, wy, el.x, el.y, el.x + el.w, el.y + el.h) <= 6;
+        return inBox(wx, wy, { x: x, y: y, w: w, h: h }, 2);
       case 'ellipse': {
         var rx = w / 2;
         var ry = h / 2;
@@ -113,14 +97,19 @@
       var lp = App.model.toLocal(el, wx, wy);
       switch (el.type) {
         case 'ink':
-          hit = hitInk(el, lp.x, lp.y, Math.max(tol, (el.width || 4) / 2 + 2));
+          hit = inBox(lp.x, lp.y, App.model.geomBounds(el), tol);
           break;
         case 'shape':
           hit = hitShape(el, lp.x, lp.y);
           break;
         case 'connector': {
           var p = App.render.connectorEndpoints(el, page);
-          hit = distToSegment(wx, wy, p.x1, p.y1, p.x2, p.y2) <= Math.max(tol, 6);
+          hit = inBox(lp.x, lp.y, {
+            x: Math.min(p.x1, p.x2),
+            y: Math.min(p.y1, p.y2),
+            w: Math.abs(p.x2 - p.x1),
+            h: Math.abs(p.y2 - p.y1)
+          }, Math.max(tol, 2));
           break;
         }
         case 'image':

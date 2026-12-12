@@ -5,7 +5,7 @@
   var App = global.App || (global.App = {});
 
   /* 应用版本号：设置里的「关于」与「应用与更新」共用这一处 */
-  App.VERSION = '1.3.0';
+  App.VERSION = '1.3.1';
 
   /* 按 id 取元素 */
   App.$ = function (id) {

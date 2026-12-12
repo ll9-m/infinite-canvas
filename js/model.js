@@ -259,11 +259,11 @@
     return { x: g.x + g.w / 2, y: g.y + g.h / 2 };
   };
 
-  /* 可旋转的类型：手绘笔迹与连线不参与旋转 */
+  /* 可旋转的类型：连线由两端对象决定方向，不参与旋转；手绘笔迹可以旋转 */
   model.canRotate = function (el) {
     if (!el) return false;
     return el.type === 'shape' || el.type === 'text' || el.type === 'note' ||
-      el.type === 'image' || el.type === 'mindNode';
+      el.type === 'image' || el.type === 'mindNode' || el.type === 'ink';
   };
 
   /* 可视包围盒：旋转后的轴对齐外框 */

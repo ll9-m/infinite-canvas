@@ -39,11 +39,6 @@
   <!-- ===== 工作区 ===== -->
   <div class="workspace" id="workspace">
 
-    <!-- 页面列表收起时的竖向把手 -->
-    <button type="button" class="panel-collapsed-toggle" data-action="toggle-panel" aria-pressed="false" aria-label="展开页面列表" title="展开页面列表">
-      页面
-    </button>
-
     <!-- 左侧页面列表 -->
     <aside class="page-panel" aria-label="页面列表">
       <div class="panel-head">
@@ -123,6 +118,7 @@
     <span class="status-item" id="st-selection">未选中对象</span>
     <span class="status-item" id="st-coords">x 0 · y 0</span>
     <span class="status-item" id="st-zoom">缩放 100%</span>
+    <button type="button" class="status-btn" data-action="toggle-panel" aria-pressed="true" aria-label="页面列表" title="显示 / 隐藏页面列表">页面</button>
     <button type="button" class="status-btn" id="st-inspector" aria-pressed="false" title="属性面板（选中对象后可用）">属性</button>
     <span class="status-item status-right" id="st-save">已保存</span>
   </footer>
