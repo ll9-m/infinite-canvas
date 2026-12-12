@@ -79,6 +79,12 @@
   box-shadow: 0 0 0 3px var(--color), 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
+/* 自定义颜色入口：色环按钮，选中非预设色时直接显示该颜色 */
+.palette-chip-custom::after {
+  background: conic-gradient(from 0deg,
+    #E11D48, #FB923C, #FACC15, #84CC16, #10B981, #0EA5E9, #3B82F6, #8B5CF6, #E11D48);
+}
+
 /* 相邻色片略亮，让一排色块像一体 */
 .palette-chip:hover + .palette-chip::after,
 .palette-chip:hover + .palette-chip + .palette-chip::after,

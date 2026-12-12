@@ -259,9 +259,11 @@
     return { x: g.x + g.w / 2, y: g.y + g.h / 2 };
   };
 
-  /* 可旋转的类型：连线由两端对象决定方向，不参与旋转；手绘笔迹可以旋转 */
+  /* 可旋转的类型：连线在未吸附到对象时可以自由旋转；
+     吸附到两端对象的连线方向由对象位置决定，不参与旋转 */
   model.canRotate = function (el) {
     if (!el) return false;
+    if (el.type === 'connector') return !el.fromId && !el.toId;
     return el.type === 'shape' || el.type === 'text' || el.type === 'note' ||
       el.type === 'image' || el.type === 'mindNode' || el.type === 'ink';
   };
@@ -347,6 +349,30 @@
       }
     });
     return box;
+  };
+
+  /* 选中框：单个带旋转的对象用它的真实旋转矩形，多选或未旋转时用轴对齐外框。
+     只画这一个框，不再额外画虚线轮廓，避免「两个框对不上」。 */
+  model.selectionFrame = function (page, ids) {
+    var list = (ids || []).map(function (id) {
+      return model.findInPage(page, id);
+    }).filter(Boolean);
+
+    if (list.length === 1) {
+      var el = list[0];
+      var g = model.geomBounds(el);
+      if (g) {
+        return {
+          x: g.x, y: g.y, w: g.w, h: g.h,
+          angle: el.angle || 0,
+          cx: g.x + g.w / 2, cy: g.y + g.h / 2
+        };
+      }
+    }
+
+    var b = model.boundsOf(page, ids);
+    if (!b) return null;
+    return { x: b.x, y: b.y, w: b.w, h: b.h, angle: 0, cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
   };
 
   model.findInPage = function (page, elId) {

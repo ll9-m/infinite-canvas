@@ -11,7 +11,6 @@
   var COLORS = [
     { value: '#1C1917', name: '黑色' },
     { value: '#E11D48', name: '玫红' },
-    { value: '#F472B6', name: '粉红' },
     { value: '#FB923C', name: '橙' },
     { value: '#FACC15', name: '黄' },
     { value: '#84CC16', name: '青柠' },
@@ -54,6 +53,20 @@
       host.appendChild(btn);
     });
 
+    /* 末尾的自定义颜色：点一下直接开原生取色器，不用再右键 */
+    var custom = document.createElement('button');
+    custom.type = 'button';
+    custom.className = 'palette-chip palette-chip-custom';
+    custom.setAttribute('data-custom', '1');
+    custom.setAttribute('aria-label', '自定义颜色');
+    custom.setAttribute('aria-pressed', 'false');
+    custom.setAttribute('data-tip', '自定义颜色');
+    custom.title = '自定义颜色';
+    custom.addEventListener('click', function () {
+      palette.openCustomPicker();
+    });
+    host.appendChild(custom);
+
     if (containers.indexOf(host) < 0) containers.push(host);
     return host;
   };
@@ -75,9 +88,19 @@
 
   /* 同步所有调色板容器（长条工具栏与圆盘中心各有一份） */
   palette.select = function (value) {
+    var preset = COLORS.some(function (c) {
+      return c.value === value;
+    });
     containers.forEach(function (container) {
       if (!container || !container.parentNode) return;
       Array.prototype.forEach.call(container.querySelectorAll('.palette-chip'), function (chip) {
+        if (chip.getAttribute('data-custom') === '1') {
+          /* 自定义色片：当前颜色不在预设里时高亮，色环本身保持不变 */
+          var onCustom = !preset;
+          chip.setAttribute('aria-pressed', onCustom ? 'true' : 'false');
+          chip.classList.toggle('is-active', onCustom);
+          return;
+        }
         var on = chip.getAttribute('data-color') === value;
         chip.setAttribute('aria-pressed', on ? 'true' : 'false');
         chip.classList.toggle('is-active', on);

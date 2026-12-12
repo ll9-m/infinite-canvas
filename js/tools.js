@@ -74,6 +74,80 @@
 
   /* ---------- 指针事件 ---------- */
 
+  /* 旋转手柄按下：记录旋转中心与起始角度 */
+  function beginRotate(e, wp) {
+    mode = 'rotate';
+    pointerId = e.pointerId;
+    canvas.setPointerCapture(e.pointerId);
+    var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
+    var frame = App.model.selectionFrame(page, App.state.selection);
+    if (frame) {
+      rotateStart = {
+        center: { x: frame.cx, y: frame.cy },
+        startAngle: Math.atan2(wp.y - frame.cy, wp.x - frame.cx),
+        origin: App.capturePositions(App.state.selection)
+      };
+    }
+    e.preventDefault();
+  }
+
+  /* 缩放手柄按下：记录起始框（含旋转角度）与位置快照 */
+  function beginResize(e, handle) {
+    var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
+    var frame = App.model.selectionFrame(page, App.state.selection);
+    if (!frame) return false;
+    mode = 'resize';
+    pointerId = e.pointerId;
+    canvas.setPointerCapture(e.pointerId);
+    resizeHandle = handle;
+    resizeOrigin = {
+      box: { x: frame.x, y: frame.y, w: frame.w, h: frame.h },
+      angle: frame.angle || 0,
+      center: { x: frame.cx, y: frame.cy },
+      positions: App.capturePositions(App.state.selection)
+    };
+    e.preventDefault();
+    return true;
+  }
+
+  /* 每个手柄对面那个「锚点」：缩放时它应该原地不动 */
+  var ANCHOR_OF = { nw: 'se', n: 's', ne: 'sw', e: 'w', se: 'nw', s: 'n', sw: 'ne', w: 'e' };
+
+  function boxPoint(box, id) {
+    var mx = box.x + box.w / 2;
+    var my = box.y + box.h / 2;
+    var map = {
+      nw: [box.x, box.y], n: [mx, box.y], ne: [box.x + box.w, box.y], e: [box.x + box.w, my],
+      se: [box.x + box.w, box.y + box.h], s: [mx, box.y + box.h], sw: [box.x, box.y + box.h], w: [box.x, my]
+    };
+    var p = map[id] || [mx, my];
+    return { x: p[0], y: p[1] };
+  }
+
+  function rotatePoint(p, c, deg) {
+    if (!deg) return { x: p.x, y: p.y };
+    var a = deg * Math.PI / 180;
+    var cs = Math.cos(a), sn = Math.sin(a);
+    var dx = p.x - c.x, dy = p.y - c.y;
+    return { x: c.x + dx * cs - dy * sn, y: c.y + dx * sn + dy * cs };
+  }
+
+  /* 旋转过的对象缩放后，对象会绕新中心旋转，
+     这里补一段平移，把被拖手柄的对角拉回原来的世界位置 */
+  function keepResizeAnchor(newBox) {
+    var id = ANCHOR_OF[resizeHandle];
+    if (!id || !resizeOrigin) return;
+    var oldBox = resizeOrigin.box;
+    var oldC = { x: oldBox.x + oldBox.w / 2, y: oldBox.y + oldBox.h / 2 };
+    var newC = { x: newBox.x + newBox.w / 2, y: newBox.y + newBox.h / 2 };
+    var before = rotatePoint(boxPoint(oldBox, id), oldC, resizeOrigin.angle);
+    var after = rotatePoint(boxPoint(newBox, id), newC, resizeOrigin.angle);
+    var dx = before.x - after.x;
+    var dy = before.y - after.y;
+    if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return;
+    App.translatePositions(App.state.selection, dx, dy);
+  }
+
   tools.onPointerDown = function (e) {
     if (e.button === 2) return;
     var state = App.state;
@@ -95,6 +169,19 @@
     var sp = eventPos(e);
     var wp = worldPos(e);
     var tool = state.activeTool;
+
+    /* 已选中对象时，指针落在旋转 / 缩放手柄上要先抓手柄，
+       避免「再添加一个对象」被误触发（画笔 / 形状 / 文本 / 便签 / 图片 / 连线 / 思维导图） */
+    if (tool !== 'select' && state.selection.length && !state.anchorEdit) {
+      var grabHandle = App.interaction.hitHandle(sp.x, sp.y);
+      if (grabHandle === 'rotate') {
+        beginRotate(e, wp);
+        return;
+      }
+      if (grabHandle) {
+        if (beginResize(e, grabHandle)) return;
+      }
+    }
 
     if (tool === 'pen') {
       mode = 'draw';
@@ -202,35 +289,11 @@
     /* 选择工具 */
     var handle = App.interaction.hitHandle(sp.x, sp.y);
     if (handle === 'rotate') {
-      mode = 'rotate';
-      pointerId = e.pointerId;
-      canvas.setPointerCapture(e.pointerId);
-      var rpage = App.model.currentPage(state.doc, state.currentPageId);
-      var rbox = App.model.boundsOf(rpage, state.selection);
-      if (rbox) {
-        var rcx = rbox.x + rbox.w / 2;
-        var rcy = rbox.y + rbox.h / 2;
-        rotateStart = {
-          center: { x: rcx, y: rcy },
-          startAngle: Math.atan2(wp.y - rcy, wp.x - rcx),
-          origin: App.capturePositions(state.selection)
-        };
-      }
-      e.preventDefault();
+      beginRotate(e, wp);
       return;
     }
     if (handle) {
-      mode = 'resize';
-      pointerId = e.pointerId;
-      canvas.setPointerCapture(e.pointerId);
-      resizeHandle = handle;
-      var page = App.model.currentPage(state.doc, state.currentPageId);
-      resizeOrigin = {
-        box: App.model.boundsOf(page, state.selection),
-        positions: App.capturePositions(state.selection)
-      };
-      e.preventDefault();
-      return;
+      if (beginResize(e, handle)) return;
     }
 
     var hit = App.interaction.hitTest(wp.x, wp.y);
@@ -373,9 +436,21 @@
     }
 
     if (mode === 'resize') {
-      var pageR = App.model.currentPage(App.state.doc, App.state.currentPageId);
-      var newBox = App.interaction.computeResize(resizeHandle, resizeOrigin.box, wp.x, wp.y);
+      var newBox;
+      if (resizeOrigin.angle) {
+        /* 旋转过的对象：把指针换算到未旋转的局部坐标再算新框 */
+        var ra = -resizeOrigin.angle * Math.PI / 180;
+        var rc = resizeOrigin.center;
+        var rdx = wp.x - rc.x;
+        var rdy = wp.y - rc.y;
+        var lx = rc.x + rdx * Math.cos(ra) - rdy * Math.sin(ra);
+        var ly = rc.y + rdx * Math.sin(ra) + rdy * Math.cos(ra);
+        newBox = App.interaction.computeResize(resizeHandle, resizeOrigin.box, lx, ly);
+      } else {
+        newBox = App.interaction.computeResize(resizeHandle, resizeOrigin.box, wp.x, wp.y);
+      }
       App.applyResize(App.state.selection, resizeOrigin, newBox);
+      if (resizeOrigin.angle) keepResizeAnchor(newBox);
       App.onGeometryChanged();
       return;
     }

@@ -616,72 +616,70 @@
 
     if (sel && sel.length) {
       var page = App.model.currentPage(state.doc, state.currentPageId);
-      var box = App.model.boundsOf(page, sel);
-      if (box) {
-        var p1 = vp.toScreen(box.x, box.y);
-        var p2 = vp.toScreen(box.x + box.w, box.y + box.h);
-        var sx = Math.min(p1.x, p2.x);
-        var sy = Math.min(p1.y, p2.y);
-        var sw = Math.abs(p2.x - p1.x);
-        var sh = Math.abs(p2.y - p1.y);
+      var frame = App.model.selectionFrame(page, sel);
+      if (frame) {
+        var ang = frame.angle || 0;
 
-        /* 手柄：统一存世界坐标，供命中测试在任意缩放下正确换算。
-           用 toWorld 做逆变换，保证与 hitHandle 中的 toScreen 精确互逆。 */
+        /* 未旋转的局部坐标 → 世界坐标：绕选中框中心旋转 */
+        function frameToWorld(px, py) {
+          if (!ang) return { x: px, y: py };
+          var rad = ang * Math.PI / 180;
+          var cs = Math.cos(rad), sn = Math.sin(rad);
+          var dx = px - frame.cx, dy = py - frame.cy;
+          return { x: frame.cx + dx * cs - dy * sn, y: frame.cy + dx * sn + dy * cs };
+        }
+
+        /* 手柄同样存在世界坐标里（已含旋转），
+           命中测试用 toScreen 换回去即可，旋转对象也不会错位 */
         var hs = 8;
-        var handles = render.handlePositions(sx, sy, sw, sh);
-        render.overlay.handles = handles.map(function (h) {
-          var w = vp.toWorld(h.x, h.y);
+        render.overlay.handles = render.handlePositions(frame.x, frame.y, frame.w, frame.h).map(function (h) {
+          var w = frameToWorld(h.x, h.y);
           return { id: h.id, x: w.x, y: w.y };
         });
+        var handleScr = render.overlay.handles.map(function (h) {
+          var s = vp.toScreen(h.x, h.y);
+          return { id: h.id, x: s.x, y: s.y };
+        });
+        function scrOf(id) {
+          for (var k = 0; k < handleScr.length; k++) {
+            if (handleScr[k].id === id) return handleScr[k];
+          }
+          return null;
+        }
 
         if (showBox) {
           c.save();
           c.strokeStyle = render.selectionColor();
           c.lineWidth = 1.5;
-          c.strokeRect(sx + 0.5, sy + 0.5, sw, sh);
+          /* 选中框跟着对象一起转：只有一个框 */
+          c.beginPath();
+          ['nw', 'ne', 'se', 'sw'].forEach(function (id, i) {
+            var pt = scrOf(id);
+            if (!pt) return;
+            if (i === 0) c.moveTo(pt.x, pt.y); else c.lineTo(pt.x, pt.y);
+          });
+          c.closePath();
+          c.stroke();
           c.fillStyle = '#FFFFFF';
           c.strokeStyle = render.selectionColor();
           c.lineWidth = 1.5;
-          handles.forEach(function (h) {
+          handleScr.forEach(function (h) {
             c.fillRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
             c.strokeRect(h.x - hs / 2 + 0.5, h.y - hs / 2 + 0.5, hs, hs);
           });
           c.restore();
 
-          /* 单个旋转对象：描出旋转后的真实轮廓 */
-          if (sel.length === 1) {
-            var one = App.model.findInPage(page, sel[0]);
-            if (one && one.angle) {
-              var g = App.model.geomBounds(one);
-              var gc = App.model.center(one);
-              var ga = one.angle * Math.PI / 180;
-              var cs = Math.cos(ga), sn = Math.sin(ga);
-              c.save();
-              c.strokeStyle = render.selectionColor();
-              c.lineWidth = 1;
-              c.setLineDash([3, 3]);
-              c.beginPath();
-              [[g.x, g.y], [g.x + g.w, g.y], [g.x + g.w, g.y + g.h], [g.x, g.y + g.h]].forEach(function (pt, i) {
-                var dx = pt[0] - gc.x, dy = pt[1] - gc.y;
-                var rx = gc.x + dx * cs - dy * sn;
-                var ry = gc.y + dx * sn + dy * cs;
-                if (i === 0) c.moveTo(rx, ry); else c.lineTo(rx, ry);
-              });
-              c.closePath();
-              c.stroke();
-              c.restore();
-            }
-          }
-
-          /* 旋转手柄：选中框正上方 */
-          var rotW = vp.toWorld(sx + sw / 2, sy - 26 / vp.scale);
+          /* 旋转手柄：贴住选中框上边中点，跟着框一起转 */
+          var baseW = frameToWorld(frame.cx, frame.y);
+          var rotW = frameToWorld(frame.cx, frame.y - 26 / vp.scale);
           render.overlay.rotate = { x: rotW.x, y: rotW.y };
+          var bp = vp.toScreen(baseW.x, baseW.y);
           var rp = vp.toScreen(rotW.x, rotW.y);
           c.save();
           c.strokeStyle = render.selectionColor();
           c.lineWidth = 1.5;
           c.beginPath();
-          c.moveTo(sx + sw / 2, sy);
+          c.moveTo(bp.x, bp.y);
           c.lineTo(rp.x, rp.y);
           c.stroke();
           c.fillStyle = '#FFFFFF';

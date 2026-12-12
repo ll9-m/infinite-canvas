@@ -18,7 +18,7 @@
     undoLimit: 200,         /* 撤销步数上限 */
     panelCollapsed: false,  /* 页面列表是否收起（供初始态恢复） */
     penType: 'hard',        /* 笔型 */
-    penColor: '#7C3AED',    /* 画笔颜色 */
+    penColor: '#8B5CF6',    /* 画笔颜色（取调色板预设里的紫，避免默认就落在自定义色上） */
     penWidth: 4,            /* 画笔粗细 */
     shapeKind: 'rect',      /* 形状类型 */
     toolbarOrder: null,     /* 工具排序（null = 默认顺序） */
@@ -605,6 +605,118 @@
     });
   }
 
+  /* ---------- 设置备份（导出 / 导入偏好） ---------- */
+
+  settings.exportFile = function () {
+    var payload = {
+      app: 'infinite-canvas',
+      kind: 'settings',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      settings: settings.all()
+    };
+    App.storage.downloadText('设置备份-' + App.fileStamp() + '.json', JSON.stringify(payload, null, 2));
+    App.toast('已导出设置备份');
+  };
+
+  /* 导入设置：只认已知字段，逐项做类型校验，避免把面板弄坏 */
+  settings.importFile = function (text) {
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (err) {
+      return { ok: false, error: '文件不是合法的 JSON' };
+    }
+    var src = parsed && parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : parsed;
+    if (!src || typeof src !== 'object' || Array.isArray(src)) {
+      return { ok: false, error: '文件里没有设置数据' };
+    }
+
+    read();
+    var applied = 0;
+    Object.keys(DEFAULTS).forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(src, k)) return;
+      var def = DEFAULTS[k];
+      var v = src[k];
+      var typeOk;
+      if (def === null) typeOk = v === null || typeof v === 'object';
+      else if (Array.isArray(def)) typeOk = Array.isArray(v);
+      else typeOk = typeof v === typeof def;
+      if (!typeOk) return;
+      values[k] = v;
+      applied += 1;
+    });
+    if (!applied) return { ok: false, error: '没有可识别的设置项' };
+
+    write();
+    settings.applyAll();
+    if (App.renderToolbar) App.renderToolbar();
+    if (App.radialToolbar) App.radialToolbar.rebuild();
+    return { ok: true, applied: applied };
+  };
+
+  function buildBackup() {
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(item('backup', '备份与恢复', '导出 / 导入', function (body) {
+      var tip = document.createElement('p');
+      tip.className = 'set-hint';
+      tip.textContent = '备份文件含主题、工具栏样式与排序、画笔、缩放范围、收藏夹等全部偏好，不含草稿内容' +
+        '（草稿请用「导出草稿库备份」）。换机器时导出再导入即可还原。';
+      body.appendChild(tip);
+
+      var exp = document.createElement('button');
+      exp.type = 'button';
+      exp.className = 'tb-btn tb-btn-text';
+      exp.textContent = '导出设置备份';
+      exp.title = '把当前全部设置保存成一个 JSON 文件';
+      exp.addEventListener('click', function () {
+        settings.exportFile();
+      });
+      body.appendChild(exp);
+
+      var imp = document.createElement('button');
+      imp.type = 'button';
+      imp.className = 'tb-btn tb-btn-text';
+      imp.textContent = '导入设置备份';
+      imp.title = '从设置备份 JSON 还原全部设置';
+      body.appendChild(imp);
+
+      var input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.json,application/json';
+      input.hidden = true;
+      body.appendChild(input);
+
+      imp.addEventListener('click', function () {
+        input.value = '';
+        input.click();
+      });
+
+      input.addEventListener('change', function () {
+        var file = input.files && input.files[0];
+        if (!file) return;
+        App.storage.readFileAsText(file).then(function (text) {
+          var res = settings.importFile(text);
+          if (!res.ok) {
+            App.toast('导入失败：' + res.error, true);
+            return;
+          }
+          App.toast('已导入 ' + res.applied + ' 项设置');
+          /* 面板里的「当前值」需要重建：关掉再打开 */
+          App.dialog.close();
+          setTimeout(function () {
+            settings.open();
+          }, 80);
+        }).catch(function () {
+          App.toast('读取文件失败', true);
+        });
+      });
+    }));
+
+    return frag;
+  }
+
   function buildReset() {
     var frag = document.createDocumentFragment();
 
@@ -1026,6 +1138,7 @@
     content.appendChild(buildStoragePref());
     content.appendChild(buildAppPref());
     content.appendChild(buildOrder());
+    content.appendChild(buildBackup());
     content.appendChild(buildReset());
     content.appendChild(buildAbout());
 

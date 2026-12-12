@@ -17,24 +17,25 @@
   var commands = (App.commands = {});
 
   var LIST = [
-    /* ① 画笔（带属性选项） */
+    /* ① 选择（先选后画，符合大众习惯） */
+    {
+      id: 'select', section: 'select', label: '选择', kind: 'tool', tool: 'select',
+      color: '#3B82F6', tip: '选择 (V)',
+      icon: '<path d="M5 3l14 8-6 1.6-2.4 5.6z"></path>'
+    },
+    /* ② 画笔（带属性选项） */
     {
       id: 'pen', section: 'pen', label: '画笔', kind: 'tool', tool: 'pen',
       color: '#8B5CF6', tip: '画笔 (P)', props: 'pen',
       icon: '<path d="M4 20l4-1 10-10a2.1 2.1 0 0 0-3-3L5 16z"></path><path d="M13.5 6.5l4 4"></path>'
     },
-    /* ② 形状（带属性选项） */
+    /* ③ 形状（带属性选项） */
     {
       id: 'shape', section: 'shape', label: '形状', kind: 'tool', tool: 'shape',
       color: '#10B981', tip: '形状 (S)', props: 'shape',
       icon: '<rect x="4" y="5" width="16" height="14" rx="2"></rect>'
     },
-    /* ③ 工具 */
-    {
-      id: 'select', section: 'tools', label: '选择', kind: 'tool', tool: 'select',
-      color: '#3B82F6', tip: '选择 (V)',
-      icon: '<path d="M5 3l14 8-6 1.6-2.4 5.6z"></path>'
-    },
+    /* ④ 插入类工具 */
     {
       id: 'text', section: 'tools', label: '文本', kind: 'tool', tool: 'text',
       color: '#0EA5E9', tip: '文本 (T)',
@@ -154,6 +155,7 @@
   });
 
   var SECTION_LABEL = {
+    select: '选择',
     pen: '画笔',
     shape: '形状',
     tools: '工具',
