@@ -1,6 +1,6 @@
 /* pwa.js — PWA：Service Worker 注册、更新检查与安装到桌面
    离线策略（与 sw.js 一致）：
-     导航请求 —— 网络优先，失败回退本地缓存（有网取最新，没网用缓存）
+     导航请求 —— 已缓存时先给缓存、后台再更新；首次访问才等待网络，断网回退缓存
      静态资源 —— 先给缓存、后台再更新（stale-while-revalidate） */
 (function (global) {
   'use strict';
