@@ -12,7 +12,7 @@
   var waitingWorker = null;
   var installPrompt = null;
 
-  pwa.VERSION = App.VERSION || '1.3.3';
+  pwa.VERSION = App.VERSION || '1.3.4';
 
   /* ---------- 环境探测 ---------- */
 
@@ -149,24 +149,75 @@
     });
   }
 
-  /* 应用新版本：通知 SW 跳过等待并重新载入 */
+  /* 应用新版本：通知 SW 跳过等待，等新 SW 接管并刷新完资源再重载
+     流程：
+       1. postMessage 让新 SW 跳过等待（它随即进入 activating）
+       2. 等 controllerchange：新 SW 接管页面
+       3. 请新 SW 强制从服务器刷新一遍预缓存资源，等它回执「刷新完成」
+       4. 绕过缓存重载
+     第 3 步是关键：install 阶段预缓存的请求会被「仍在接管的旧 SW」拦截，
+     旧 SW 会返回它缓存里的旧文件 —— 于是新 SW 缓存的仍是旧版本，
+     用户更新后看到的还是旧内容。接管之后再刷新一次才拿得到最新资源。 */
   pwa.applyUpdate = function () {
     if (!waitingWorker) {
-      global.location.reload();
+      hardReload();
       return;
     }
     var reloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', function () {
+
+    function reload() {
       if (reloading) return;
       reloading = true;
-      global.location.reload();
+      hardReload();
+    }
+
+    var refreshDone = false;
+
+    function onMessage(event) {
+      var data = event.data;
+      if (!data || data.type !== 'ASSETS_REFRESHED') return;
+      refreshDone = true;
+      navigator.serviceWorker.removeEventListener('message', onMessage);
+      reload();
+    }
+
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      /* 新 SW 已接管：让它把缓存里的旧资源换成服务器上的最新版本 */
+      if (refreshDone) return;
+      askForRefresh();
     });
+
     waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-    /* 兜底：若没有触发 controllerchange，2 秒后自行重载 */
+
+    /* 兜底：新 SW 接管后没回执（例如离线），最多等 8 秒也要继续 */
     setTimeout(function () {
-      if (!reloading) global.location.reload();
+      if (!refreshDone) askForRefresh();
     }, 2000);
+    setTimeout(reload, 12000);
   };
+
+  /* 请当前接管的 SW 强制刷新一遍预缓存资源 */
+  function askForRefresh() {
+    var worker = navigator.serviceWorker.controller;
+    if (!worker) return;
+    try {
+      worker.postMessage({ type: 'REFRESH_ASSETS' });
+    } catch (err) {
+      /* SW 正在切换，消息可能丢失；兜底定时器会再试一次 */
+    }
+  }
+
+  /* 绕过缓存重载：普通 reload 仍可能命中 Service Worker 的旧缓存，
+     用带时间戳的地址强制取最新 HTML（Service Worker 只匹配导航请求）。 */
+  function hardReload() {
+    var loc = global.location;
+    try {
+      loc.replace(loc.pathname + '?app-update=' + Date.now() + loc.hash);
+    } catch (err) {
+      loc.reload();
+    }
+  }
 
   /* ---------- 安装到桌面 ---------- */
 

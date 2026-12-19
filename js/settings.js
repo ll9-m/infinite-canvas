@@ -1110,7 +1110,8 @@
       var tip = document.createElement('p');
       tip.className = 'set-hint';
       tip.textContent = '离线缓存需要在 http://localhost 或 https 下打开页面（浏览器只在安全上下文启用 Service Worker）。' +
-        '有网络时页面优先取最新版本并顺带刷新本地缓存；无网络时直接使用已缓存的版本，绘制内容照常保存在本地。';
+        '已缓存时秒开并在后台取最新版本；无网络时直接使用已缓存的版本，绘制内容照常保存在本地。' +
+        '发布新版本后点「检查更新」→「立即更新」，页面会切到新版本。';
       body.appendChild(tip);
     }));
 
