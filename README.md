@@ -197,6 +197,8 @@ js/
 > 回归测试（可选，需 Node.js 18+ 与 Edge / Chrome）：
 > - `node tests/startup-performance.mjs` —— 启动性能：二次启动耗时、后台刷新、离线可用
 > - `node tests/update-flow.mjs` —— 更新流程：发布新版本后「检查更新」是否一次重载即生效
+> - `node tests/functional-smoke.mjs` —— 功能巡检：撤销/重做、页面与草稿管理、设置持久化、刷新恢复
+> - `node tests/functional-extended.mjs` —— 扩展巡检：指针绘制、缩放、图层、SVG/JSON 导出、SVG 导入、思维导图、文本编辑
 
 ### 存储
 草稿库的存放位置可在**设置 → 存储**里切换，三种后端随时互换，切换时当前草稿库会一并迁移：
