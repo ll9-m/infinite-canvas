@@ -579,12 +579,8 @@
     /* 重置偏好（主题、工具栏、缩放范围等） */
     if (App.settings) {
       App.settings.reset();
-      App.settings.applyAll();
+      App.settings.refreshRuntime();
     }
-    App.state.penType = App.settings.get('penType');
-    App.state.penColor = App.settings.get('penColor');
-    App.state.penWidth = App.settings.get('penWidth');
-    App.state.shapeKind = App.settings.get('shapeKind');
 
     if (App.renderToolbar) App.renderToolbar();
     if (App.radialToolbar) App.radialToolbar.rebuild();

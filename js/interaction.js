@@ -322,6 +322,8 @@
       .map(function (id) {
         var el = App.model.findInPage(page, id);
         if (!el) return null;
+        /* 吸附在对象上的连线由两端对象决定位置，不参与分布 */
+        if (el.type === 'connector' && (el.fromId || el.toId)) return null;
         var b = App.model.bounds(el);
         return b ? { id: id, el: el, b: b } : null;
       })
@@ -329,9 +331,12 @@
 
     if (items.length < 3) return null;
 
-    var snapshots = items.map(function (it) {
-      return { id: it.id, x: it.el.x, y: it.el.y };
-    });
+    /* 沿某轴平移：笔迹要动点列、自由连线要动两端，
+       直接写 el.x / el.y 对它们无效（还会留下无用的脏字段） */
+    function shiftAxis(it, axis, delta) {
+      if (!delta) return;
+      interaction.translateElement(it.el, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0);
+    }
 
     /* 沿某轴等间距：
        先求该轴上的整体跨度与元素总尺寸。
@@ -358,7 +363,7 @@
       var cursor = minLead;
 
       sorted.forEach(function (it) {
-        it.el[lead] = cursor;
+        shiftAxis(it, axis, cursor - it.b[lead]);
         cursor += it.b[size] + gap;
       });
     }
@@ -366,7 +371,7 @@
     if (mode === 'h' || mode === 'grid') distributeAxis('x');
     if (mode === 'v' || mode === 'grid') distributeAxis('y');
 
-    /* 网格对齐：统一左上角基准线与统一宽高 */
+    /* 网格对齐：统一左上角基准线与统一宽高（笔迹 / 连线没有宽高字段，只对齐左上角） */
     if (mode === 'grid') {
       var gridItems = items.slice().sort(function (a, b) {
         return a.b.y - b.b.y || a.b.x - b.b.x;
@@ -380,14 +385,16 @@
         return Math.max(m, it.b.h);
       }, 0);
       gridItems.forEach(function (it) {
-        it.el.x = baseX;
-        it.el.y = baseY;
-        it.el.w = maxW;
-        it.el.h = maxH;
+        shiftAxis(it, 'x', baseX - it.b.x);
+        shiftAxis(it, 'y', baseY - it.b.y);
+        if (typeof it.el.w === 'number' && typeof it.el.h === 'number') {
+          it.el.w = maxW;
+          it.el.h = maxH;
+        }
       });
     }
 
-    return snapshots;
+    return true;
   };
 
   /* ---------- 缩放（8 手柄） ---------- */

@@ -46,6 +46,25 @@
     }).filter(function (r) {
       return r.index >= 0;
     });
+    var removedIds = removed.map(function (r) { return r.id; });
+
+    /* 连着被删对象的连线一并删除，否则会留下指向不存在对象的悬空连线 */
+    page.elements.forEach(function (e) {
+      if (e.type !== 'connector') return;
+      var attached = (e.fromId && removedIds.indexOf(e.fromId) >= 0) ||
+        (e.toId && removedIds.indexOf(e.toId) >= 0);
+      if (attached && removedIds.indexOf(e.id) < 0) {
+        removed.push({ id: e.id, index: page.elements.indexOf(e), el: e });
+        removedIds.push(e.id);
+      }
+    });
+
+    /* 父节点被删的思维导图节点变成根节点，避免 parentId 指向不存在的对象 */
+    var orphans = page.elements.filter(function (e) {
+      return e.type === 'mindNode' && e.parentId && removedIds.indexOf(e.parentId) >= 0;
+    }).map(function (e) {
+      return { el: e, parentId: e.parentId, level: e.level || 0 };
+    });
 
     App.history.execute({
       label: '删除对象',
@@ -53,6 +72,10 @@
         removed.forEach(function (r) {
           var idx = page.elements.indexOf(r.el);
           if (idx >= 0) page.elements.splice(idx, 1);
+        });
+        orphans.forEach(function (o) {
+          o.el.parentId = null;
+          o.el.level = 0;
         });
       },
       revert: function () {
@@ -64,6 +87,10 @@
           .forEach(function (r) {
             page.elements.splice(Math.min(r.index, page.elements.length), 0, r.el);
           });
+        orphans.forEach(function (o) {
+          o.el.parentId = o.parentId;
+          o.el.level = o.level;
+        });
       }
     });
 
@@ -101,6 +128,23 @@
     return map;
   };
 
+  /* 两份位置快照是否完全一致 */
+  function positionsEqual(a, b) {
+    if (!a || !b) return false;
+    var keys = Object.keys(a);
+    for (var i = 0; i < keys.length; i++) {
+      var va = a[keys[i]];
+      var vb = b[keys[i]];
+      if (va === vb) continue;
+      if (va && vb && typeof va === 'object' && typeof vb === 'object') {
+        if (JSON.stringify(va) !== JSON.stringify(vb)) return false;
+        continue;
+      }
+      return false;
+    }
+    return true;
+  }
+
   App.restorePositions = function (ids, snapshot) {
     var page = App.currentPage();
     ids.forEach(function (id) {
@@ -131,6 +175,24 @@
       }
       e.angle = s.angle || 0;
       if (s.layer !== undefined) e.layer = s.layer;
+    });
+  };
+
+  /* 吸附连线的端点由两端对象决定，元素上的 x1..y2 一直没人维护（默认 0,0）。
+     把解析出的端点写回元素，包围盒、选中框、吸附参考线、缩略图与导出
+     才拿得到真实位置，而不是画在原点。 */
+  App.syncConnectorEndpoints = function () {
+    var doc = App.state && App.state.doc;
+    if (!doc || !App.render || !App.render.connectorEndpoints) return;
+    doc.pages.forEach(function (page) {
+      page.elements.forEach(function (el) {
+        if (el.type !== 'connector' || (!el.fromId && !el.toId)) return;
+        var p = App.render.connectorEndpoints(el, page);
+        el.x1 = p.x1;
+        el.y1 = p.y1;
+        el.x2 = p.x2;
+        el.y2 = p.y2;
+      });
     });
   };
 
@@ -280,8 +342,9 @@
   };
 
   App.commitMove = function (ids, origin) {
-    var page = App.currentPage();
     var final = App.capturePositions(ids);
+    /* 只是点了一下手柄 / 拖回原位：没有实际变化就不该占一格撤销步 */
+    if (positionsEqual(origin, final)) return;
     App.history.execute({
       label: '移动对象',
       apply: function () {
@@ -330,8 +393,8 @@
   };
 
   App.commitResize = function (ids, origin) {
-    var page = App.currentPage();
     var final = App.capturePositions(ids);
+    if (positionsEqual(origin.positions, final)) return;
     App.history.execute({
       label: '缩放对象',
       apply: function () {
@@ -526,18 +589,26 @@
   App.deleteMindSubtree = function (nodeId) {
     var page = App.currentPage();
     if (!page) return 0;
-    var ids = [nodeId];
+    var nodeIds = [nodeId];
     var guard = 0;
     while (guard++ < 500) {
       var grew = false;
       page.elements.forEach(function (e) {
-        if (e.parentId && ids.indexOf(e.parentId) >= 0 && ids.indexOf(e.id) === -1) {
-          ids.push(e.id);
+        if (e.parentId && nodeIds.indexOf(e.parentId) >= 0 && nodeIds.indexOf(e.id) === -1) {
+          nodeIds.push(e.id);
           grew = true;
         }
       });
       if (!grew) break;
     }
+    /* 连着这些节点的连线一并删除，否则会留下指向不存在对象的悬空连线 */
+    var ids = nodeIds.slice();
+    page.elements.forEach(function (e) {
+      if (e.type !== 'connector') return;
+      var attached = (e.fromId && nodeIds.indexOf(e.fromId) >= 0) ||
+        (e.toId && nodeIds.indexOf(e.toId) >= 0);
+      if (attached && ids.indexOf(e.id) < 0) ids.push(e.id);
+    });
     var removed = [];
     ids.forEach(function (id) {
       var el = App.model.findInPage(page, id);
@@ -560,7 +631,7 @@
     });
     App.state.selection = [];
     App.onDocumentChanged();
-    App.toast('已删除节点及其 ' + (removed.length - 1) + ' 个子节点');
+    App.toast('已删除节点及其 ' + (nodeIds.length - 1) + ' 个子节点');
     return removed.length;
   };
 
@@ -588,6 +659,20 @@
   /* 内部剪贴板（仅存于内存，不写入本地存储） */
   var clipboard = [];
 
+  /* 复制时把吸附连线的实际端点一并记进剪贴板副本：
+     粘贴时若两端对象没被一起复制，就退化成自由连线，而不是留下一条指向原件的线。 */
+  function cloneForClipboard(el, page) {
+    var copy = App.model.clone(el);
+    if (copy.type === 'connector' && (copy.fromId || copy.toId)) {
+      var p = App.render.connectorEndpoints(el, page);
+      copy.x1 = p.x1;
+      copy.y1 = p.y1;
+      copy.x2 = p.x2;
+      copy.y2 = p.y2;
+    }
+    return copy;
+  }
+
   App.copySelection = function () {
     var page = App.currentPage();
     if (!page) return;
@@ -599,7 +684,7 @@
     var items = [];
     ids.forEach(function (id) {
       var e = App.model.findInPage(page, id);
-      if (e) items.push(App.model.clone(e));
+      if (e) items.push(cloneForClipboard(e, page));
     });
     clipboard = items;
     App.toast('已复制 ' + items.length + ' 个对象');
@@ -617,7 +702,7 @@
     var items = [];
     ids.forEach(function (id) {
       var e = App.model.findInPage(page, id);
-      if (e) items.push(App.model.clone(e));
+      if (e) items.push(cloneForClipboard(e, page));
     });
     if (!items.length) return;
     clipboard = items;
@@ -655,27 +740,46 @@
     }
     var page = App.currentPage();
     var newIds = [];
+    var OFFSET = 16;
     /* 目标页的图层上限：超出范围的图层号收敛到最顶层 */
     var maxLayer = App.model.maxLayer(page);
+
+    /* 旧 id → 新 id：思维导图的父子关系与连线两端要按它重映射，
+       否则粘贴出来的副本仍然指向原件（连线重复、节点挂到旧父节点上）。 */
+    var idMap = {};
     var created = clipboard.map(function (src) {
       var copy = App.model.clone(src);
-      copy.id = App.model.uid(src.type);
-      copy.x = (copy.x || 0) + 16;
-      copy.y = (copy.y || 0) + 16;
-      if (copy.type === 'ink' && copy.points) {
-        copy.points = copy.points.map(function (p) {
-          return { x: p.x + 16, y: p.y + 16 };
-        });
-      }
-      if (copy.type === 'connector' && !copy.fromId && !copy.toId) {
-        copy.x1 += 16;
-        copy.y1 += 16;
-        copy.x2 += 16;
-        copy.y2 += 16;
-      }
-      copy.layer = Math.min(Math.max(copy.layer || 0, 0), maxLayer);
+      idMap[src.id] = App.model.uid(src.type);
+      copy.id = idMap[src.id];
       newIds.push(copy.id);
       return copy;
+    });
+
+    created.forEach(function (copy, i) {
+      var src = clipboard[i];
+      if (copy.type === 'ink') {
+        copy.points = (copy.points || []).map(function (p) {
+          return { x: p.x + OFFSET, y: p.y + OFFSET };
+        });
+      } else if (copy.type === 'connector') {
+        copy.fromId = src.fromId ? (idMap[src.fromId] || null) : null;
+        copy.toId = src.toId ? (idMap[src.toId] || null) : null;
+        /* 端点对象没被一起复制：退化成自由连线，用复制时记下的端点 */
+        if (!copy.fromId && !copy.toId) {
+          copy.x1 += OFFSET;
+          copy.y1 += OFFSET;
+          copy.x2 += OFFSET;
+          copy.y2 += OFFSET;
+        }
+      } else {
+        copy.x = (copy.x || 0) + OFFSET;
+        copy.y = (copy.y || 0) + OFFSET;
+        if (copy.type === 'mindNode' && src.parentId) {
+          copy.parentId = idMap[src.parentId] || null;
+          if (!copy.parentId) copy.level = 0;   /* 父节点不在剪贴板里：成为根节点 */
+        }
+      }
+      copy.layer = Math.min(Math.max(copy.layer || 0, 0), maxLayer);
     });
 
     App.history.execute({

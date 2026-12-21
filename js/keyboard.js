@@ -27,6 +27,14 @@
     return false;
   }
 
+  /* 空格在按钮 / 链接上要留给浏览器原生激活，否则键盘用户按空格点不动按钮 */
+  function isActivatable(target) {
+    if (!target || !target.tagName) return false;
+    var tag = target.tagName;
+    return tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' ||
+      target.getAttribute('role') === 'button';
+  }
+
   keyboard.init = function () {
     document.addEventListener('keydown', keyboard.onKeyDown);
     document.addEventListener('keyup', keyboard.onKeyUp);
@@ -44,7 +52,7 @@
     var ctrl = e.ctrlKey || e.metaKey;
 
     /* 空格：临时平移模式 */
-    if (e.key === ' ' && !typing) {
+    if (e.key === ' ' && !typing && !isActivatable(e.target)) {
       App.tools.setSpaceDown(true);
       e.preventDefault();
       return;

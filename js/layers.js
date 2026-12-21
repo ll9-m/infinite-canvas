@@ -11,16 +11,18 @@
     if (!page) return;
     var ids = App.state.selection.slice();
     if (!ids.length) return;
-    var order = page.elements.map(function (e) {
+
+    /* 生效顺序 = 按图层排序后的顺序。渲染按图层排序，
+       所以「上移 / 下移」必须在这个顺序上交换；只改数组顺序的话，
+       被置顶过（layer 更大）的对象压不下去，操作看起来毫无反应。 */
+    var order = App.model.sortedElements(page).map(function (e) {
       return e.id;
     });
     var before = order.slice();
 
     /* 选中的元素按 z 序从高到低排列，便于逐个交换 */
-    var selectedByZ = ids.filter(function (id) {
-      return order.indexOf(id) >= 0;
-    }).sort(function (a, b) {
-      return order.indexOf(a) - order.indexOf(b);
+    var selectedByZ = order.filter(function (id) {
+      return ids.indexOf(id) >= 0;
     });
 
     if (mode === 'front') {
@@ -59,12 +61,13 @@
 
     var after = order.slice();
 
-    /* 置于顶层 / 底层时同步调整图层号 */
+    /* 置于顶层 / 底层时同步调整图层号；
+       上移 / 下移则把图层号整体重排成新的生效顺序 */
     var layerBefore = {};
     var layerAfter = {};
-    ids.forEach(function (id) {
-      var el = App.model.findInPage(page, id);
-      layerBefore[id] = el ? (el.layer || 0) : 0;
+    page.elements.forEach(function (el) {
+      layerBefore[el.id] = el.layer || 0;
+      layerAfter[el.id] = layerBefore[el.id];
     });
     if (mode === 'front') {
       var topLayer = App.model.maxLayer(page) + 1;
@@ -72,13 +75,12 @@
     } else if (mode === 'back') {
       ids.forEach(function (id) { layerAfter[id] = 0; });
     } else {
-      ids.forEach(function (id) { layerAfter[id] = layerBefore[id]; });
+      after.forEach(function (id, i) { layerAfter[id] = i; });
     }
 
     function applyLayers(map2) {
-      ids.forEach(function (id) {
-        var el = App.model.findInPage(page, id);
-        if (el && map2[id] !== undefined) el.layer = map2[id];
+      page.elements.forEach(function (el) {
+        if (map2[el.id] !== undefined) el.layer = map2[el.id];
       });
     }
 
@@ -119,12 +121,17 @@
   /* ---------- 等间距 ---------- */
 
   App.distributeSelection = function (mode) {
-    var ids = App.state.selection.slice();
+    var page = App.currentPage();
+    if (!page) return;
+    /* 吸附在对象上的连线跟随两端对象，不参与分布 */
+    var ids = App.state.selection.slice().filter(function (id) {
+      var el = App.model.findInPage(page, id);
+      return el && !(el.type === 'connector' && (el.fromId || el.toId));
+    });
     if (ids.length < 3) {
       App.toast('至少选择 3 个对象才能等间距分布');
       return;
     }
-    var page = App.currentPage();
     var snapshot = App.capturePositions(ids);
     var origin = App.model.clone(snapshot);
 

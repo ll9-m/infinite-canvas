@@ -59,7 +59,6 @@
         h: 120,
         fill: 'rgba(124,58,237,0.16)',
         stroke: '#7C3AED',
-        stroke: '#7C3AED',
         strokeWidth: 2
       };
     },
@@ -268,6 +267,12 @@
       el.type === 'image' || el.type === 'mindNode' || el.type === 'ink';
   };
 
+  /* 可缩放：吸附到两端对象的连线位置由对象决定，缩放它没有意义 */
+  model.canResize = function (el) {
+    if (!el) return false;
+    return !(el.type === 'connector' && (el.fromId || el.toId));
+  };
+
   /* 可视包围盒：旋转后的轴对齐外框 */
   model.bounds = function (el) {
     var raw = model.geomBounds(el);
@@ -381,12 +386,6 @@
       if (page.elements[i].id === elId) return page.elements[i];
     }
     return null;
-  };
-
-  model.center = function (el) {
-    var b = model.bounds(el);
-    if (!b) return { x: 0, y: 0 };
-    return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
   };
 
   /* ---------- 序列化与校验 ---------- */

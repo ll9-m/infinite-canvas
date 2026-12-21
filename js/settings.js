@@ -117,6 +117,24 @@
     if (App.overlay) App.overlay.sync();
   };
 
+  /* 把画笔 / 形状偏好从存储同步到运行态。
+     绘制时读的是 App.state，而不是设置本身：导入备份、恢复默认设置后
+     必须走这里，否则新偏好要等下次重载才生效。 */
+  settings.syncToolState = function () {
+    if (!App.state) return;
+    App.state.penType = settings.get('penType');
+    App.state.penColor = settings.get('penColor');
+    App.state.penWidth = settings.get('penWidth');
+    App.state.shapeKind = settings.get('shapeKind');
+  };
+
+  /* 偏好被整体替换（导入备份 / 恢复默认）后，让界面立刻跟上 */
+  settings.refreshRuntime = function () {
+    settings.applyAll();
+    settings.syncToolState();
+    if (App.applyZoomLimits) App.applyZoomLimits();
+  };
+
   settings.applyTheme = function () {
     var theme = settings.get('theme');
     var resolved = theme;
@@ -582,7 +600,7 @@
   /* 恢复默认设置：仅重置偏好，草稿内容不变 */
   function restoreDefaults() {
     settings.reset();
-    settings.applyAll();
+    settings.refreshRuntime();
     if (App.renderToolbar) App.renderToolbar();
     if (App.radialToolbar) App.radialToolbar.rebuild();
     if (App.setTool) App.setTool(App.state.activeTool);
@@ -649,7 +667,7 @@
     if (!applied) return { ok: false, error: '没有可识别的设置项' };
 
     write();
-    settings.applyAll();
+    settings.refreshRuntime();
     if (App.renderToolbar) App.renderToolbar();
     if (App.radialToolbar) App.radialToolbar.rebuild();
     return { ok: true, applied: applied };

@@ -81,6 +81,7 @@
   /* 几何变化（拖动 / 缩放过程中的中间态）：
      只刷新渲染与面板数值，不重建面板 DOM，避免输入框失焦与多余历史记录 */
   App.onGeometryChanged = function () {
+    App.syncConnectorEndpoints();
     App.render.request();
     App.overlay.sync();
     App.updateInspectorValues();
@@ -90,6 +91,7 @@
     /* 撤销/重做可能使选中的对象失效，先清理无效选中，
        避免属性面板与几何计算拿到空引用。 */
     pruneSelection();
+    App.syncConnectorEndpoints();
     App.render.request();
     App.overlay.sync();
     App.minimap.refresh();
@@ -241,10 +243,7 @@
     /* 设置：应用已保存的偏好（主题 / 工具栏样式 / 面板收起等） */
     App.settings.applyAll();
     /* 恢复画笔与形状偏好（在生成工具条之前，控件要按这些值初始化） */
-    App.state.penType = App.settings.get('penType');
-    App.state.penColor = App.settings.get('penColor');
-    App.state.penWidth = App.settings.get('penWidth');
-    App.state.shapeKind = App.settings.get('shapeKind');
+    App.settings.syncToolState();
     App.setToolbarStyle(App.settings.get('toolbarStyle'));
     App.radialToolbar.init();
 

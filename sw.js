@@ -5,6 +5,7 @@
 //     · 改了 JS/CSS 但忘了改版本号 → 资源指纹变 → 缓存名同样变 → 用户照样拿到新资源
 //   （旧的 v1..v14 手动版本号已由这段自动派生取代）
 // 版本历史：
+//   v16 SW 重启后从已有缓存找回缓存名（否则退回空缓存：启动变慢、离线直接 504）
 //   v15 缓存名改为从 App.VERSION + 资源指纹自动派生；更新后等新 SW 激活再重载
 //   v14 导航改为先给缓存、后台更新，修复已缓存时的启动慢
 //   v13 添加类工具下「手柄 → 移动 → 新建」的优先级；按住 Alt 可强制新建
@@ -66,9 +67,40 @@ const ASSETS = [
     "./js/zoom.js"
 ];
 
-/* 缓存名在运行时计算：先给一个占位值，安装时再定稿。
-   CACHE 变量用 let 重新赋值，供下面的 fetch 处理器读取。 */
-let CACHE = PREFIX + 'pending';
+/* 缓存名在运行时计算：install 阶段定稿。
+   CACHE 变量用 let 重新赋值，供下面的 fetch 处理器读取。
+   注意：SW 被浏览器回收后重启时脚本会重新求值，而 install 不会再跑一遍，
+   所以重启后必须靠 resolveCache() 从已有缓存里把名字找回来，
+   否则会退回 'pending' 空缓存：缓存优先失效、离线直接 504。 */
+let CACHE = null;
+const PENDING = PREFIX + 'pending';
+
+/* 找回本应用当前可用的缓存名：install 之后只有一份（activate 会清掉其余的），
+   万一同时存在多份（新版本已装好但尚未接管），取内容最完整的那份。 */
+async function resolveCache() {
+  if (CACHE) return CACHE;
+  try {
+    const keys = (await caches.keys()).filter((k) => k.startsWith(PREFIX));
+    let best = null;
+    let bestScore = -1;
+    for (const key of keys) {
+      const entries = await (await caches.open(key)).keys();
+      const hasIndex = entries.some((r) => new URL(r.url).pathname.endsWith('/index.html'));
+      const score = (hasIndex ? 1000 : 0) + entries.length;
+      if (score > bestScore) {
+        bestScore = score;
+        best = key;
+      }
+    }
+    if (best) {
+      CACHE = best;
+      return CACHE;
+    }
+  } catch (err) {
+    // 读不到缓存清单时退回占位名：行为与首次访问一致（走网络）
+  }
+  return PENDING;
+}
 
 /* 从 js/util.js 解析应用版本号（App.VERSION = 'x.y.z'） */
 async function readAppVersion() {
@@ -113,9 +145,10 @@ self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     /* 清理旧缓存：不能无限期挂着，否则旧版本资源会一直占着磁盘。
        逐个删除并忽略失败，单个失败不影响激活。 */
+    const current = await resolveCache();
     try {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k).catch(() => false)));
+      await Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== current).map((k) => caches.delete(k).catch(() => false)));
     } catch (err) {
       // 清理失败不影响激活：新缓存仍可用，旧缓存下次再清
     }
@@ -134,7 +167,7 @@ self.addEventListener('activate', (e) => {
 /* 强制从服务器刷新全部预缓存资源，缓存键仍是原始 URL */
 async function refreshAssets() {
   try {
-    const cache = await caches.open(CACHE);
+    const cache = await caches.open(await resolveCache());
     await Promise.all(ASSETS.map(async (url) => {
       try {
         const freshUrl = url + (url.includes('?') ? '&' : '?') + '__fresh=' + Date.now();
@@ -177,15 +210,15 @@ self.addEventListener('message', (e) => {
   }
   if (data.type === 'GET_CACHE_NAME') {
     const port = e.ports && e.ports[0];
-    if (port) port.postMessage({ cache: CACHE });
+    if (port) resolveCache().then((name) => port.postMessage({ cache: name }));
     return;
   }
   /* 页面要求刷新预缓存资源：新 SW 接管后，缓存里可能还是旧 SW 给的旧文件，
      这里强制从服务器重抓一遍，完成后回执给页面，页面再重载。 */
   if (data.type === 'REFRESH_ASSETS') {
     const waitFor = e.waitUntil ? e : null;
-    const done = refreshAssets().then(() => {
-      const reply = { type: 'ASSETS_REFRESHED', cache: CACHE };
+    const done = refreshAssets().then(async () => {
+      const reply = { type: 'ASSETS_REFRESHED', cache: await resolveCache() };
       if (e.source && e.source.postMessage) e.source.postMessage(reply);
       else self.clients.matchAll().then((clients) => {
         clients.forEach((client) => client.postMessage(reply));
@@ -210,7 +243,7 @@ self.addEventListener('fetch', (e) => {
   // 不在这里直接等网络：否则每次启动都会被 HTML 的网络往返阻塞。
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
-      const cache = await caches.open(CACHE);
+      const cache = await caches.open(await resolveCache());
       const cached = await cache.match('./index.html') || await cache.match('./');
       const network = fetch(req).then((res) => {
         if (!res || !res.ok) return res;
@@ -231,7 +264,7 @@ self.addEventListener('fetch', (e) => {
   // 静态资源：先给缓存、后台再更新（stale-while-revalidate）
   // 网络优先会让每次启动都要等网络往返；离线时更是先失败再回落缓存，首屏明显变慢。
   e.respondWith(
-    caches.open(CACHE).then(async (cache) => {
+    resolveCache().then((name) => caches.open(name)).then(async (cache) => {
       const cached = await cache.match(req);
       const network = fetch(req).then((res) => {
         if (res.ok) {

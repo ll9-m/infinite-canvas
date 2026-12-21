@@ -111,6 +111,11 @@
     var page = App.model.currentPage(App.state.doc, App.state.currentPageId);
     var frame = App.model.selectionFrame(page, App.state.selection);
     if (!frame) return false;
+    /* 吸附连线的端点跟着两端对象走，缩放它只会写脏数据 */
+    if (App.state.selection.length === 1) {
+      var only = App.model.findInPage(page, App.state.selection[0]);
+      if (only && !App.model.canResize(only)) return false;
+    }
     mode = 'resize';
     pointerId = e.pointerId;
     canvas.setPointerCapture(e.pointerId);
