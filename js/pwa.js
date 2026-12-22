@@ -12,7 +12,7 @@
   var waitingWorker = null;
   var installPrompt = null;
 
-  pwa.VERSION = App.VERSION || '1.3.5';
+  pwa.VERSION = App.VERSION || '1.3.6';
 
   /* ---------- 环境探测 ---------- */
 

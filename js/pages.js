@@ -4,6 +4,17 @@
 
   var App = global.App || (global.App = {});
 
+  /* 保证当前页 id 在撤销 / 重做后始终指向一个存在的页面。
+     preferredId 若存在则用它，否则回落到首页 —— 避免状态栏出现
+     「第 0 / N 页」以及页面列表没有任何高亮。 */
+  function ensureCurrentPage(doc, preferredId) {
+    if (preferredId && App.model.findPage(doc, preferredId)) {
+      App.state.currentPageId = preferredId;
+      return;
+    }
+    App.state.currentPageId = doc.pages[0] ? doc.pages[0].id : null;
+  }
+
   /* ---------- 页面管理 ---------- */
 
   App.addPage = function () {
@@ -11,15 +22,19 @@
     var page = App.model.createPage('页面 ' + (doc.pages.length + 1));
     var index = doc.pages.indexOf(App.currentPage());
     var insertAt = index >= 0 ? index + 1 : doc.pages.length;
+    var prevPageId = App.state.currentPageId;
 
     App.history.execute({
       label: '新建页面',
       apply: function () {
         doc.pages.splice(insertAt, 0, page);
+        App.state.currentPageId = page.id;
       },
       revert: function () {
         var i = doc.pages.indexOf(page);
         if (i >= 0) doc.pages.splice(i, 1);
+        /* 撤销新建后当前页若仍指向被移除的新页，回退到之前的页面 */
+        ensureCurrentPage(doc, App.state.currentPageId === page.id ? prevPageId : App.state.currentPageId);
       }
     });
 
@@ -38,6 +53,7 @@
     var page = App.model.findPage(doc, pageId);
     if (!page) return;
     var index = doc.pages.indexOf(page);
+    var prevPageId = App.state.currentPageId;
 
     App.history.execute({
       label: '删除页面',
@@ -47,10 +63,11 @@
         if (App.state.currentPageId === pageId) {
           App.state.currentPageId = doc.pages[Math.max(0, i - 1)].id;
         }
+        ensureCurrentPage(doc, App.state.currentPageId);
       },
       revert: function () {
         doc.pages.splice(index, 0, page);
-        App.state.currentPageId = pageId;
+        ensureCurrentPage(doc, prevPageId);
       }
     });
 
@@ -172,6 +189,7 @@
       return;
     }
     var doc = App.state.doc;
+    var prevPageId = App.state.currentPageId;
     var ids = pageSelection.slice();
     var removed = ids.map(function (id) {
       var i = doc.pages.findIndex(function (p) {
@@ -194,14 +212,13 @@
         doc.pages = doc.pages.filter(function (p) {
           return ids.indexOf(p.id) === -1;
         });
-        if (ids.indexOf(App.state.currentPageId) >= 0) {
-          App.state.currentPageId = doc.pages[0].id;
-        }
+        ensureCurrentPage(doc, ids.indexOf(App.state.currentPageId) >= 0 ? null : App.state.currentPageId);
       },
       revert: function () {
         removed.forEach(function (r) {
           doc.pages.splice(Math.min(r.index, doc.pages.length), 0, r.page);
         });
+        ensureCurrentPage(doc, prevPageId);
       }
     });
 

@@ -398,6 +398,50 @@ try {
     return `删除后 0 条，撤销恢复 ${r.restored} 条`;
   });
 
+  // ---------- 页面：撤销新建 / 删除后当前页必须仍然有效 ----------
+  await check('撤销新建页面后当前页仍指向存在的页且状态正确', async () => {
+    const r = await evaluate(`(() => {
+      const doc = App.state.doc;
+      while (doc.pages.length > 1) doc.pages.pop();
+      App.state.currentPageId = doc.pages[0].id;
+      App.history.clear();
+      App.addPage();
+      App.undo();
+      const idx = doc.pages.findIndex((p) => p.id === App.state.currentPageId);
+      const status = document.getElementById('st-pages').textContent;
+      App.redo();
+      const redoValid = !!App.model.findPage(doc, App.state.currentPageId);
+      App.undo();
+      return { valid: idx >= 0, idx, status, redoValid };
+    })()`);
+    assert(r.valid, '撤销新建后当前页 id 指向了已删除的页面');
+    assert(r.idx === 0, '当前页索引应回落到 0，实际 ' + r.idx);
+    assert(!/第 0 /.test(r.status), '状态栏不应显示「第 0 页」，实际：' + r.status);
+    assert(r.redoValid, '重做后当前页应有效');
+    return r.status;
+  });
+
+  await check('删除当前页→撤销 恢复该页且当前页有效', async () => {
+    const r = await evaluate(`(() => {
+      const doc = App.state.doc;
+      while (doc.pages.length > 1) doc.pages.pop();
+      App.state.currentPageId = doc.pages[0].id;
+      App.history.clear();
+      App.addPage(); App.addPage();
+      const cur = App.state.currentPageId;
+      App.removePage(cur);
+      const afterDelValid = !!App.model.findPage(doc, App.state.currentPageId);
+      App.undo();
+      const afterUndoValid = !!App.model.findPage(doc, App.state.currentPageId);
+      const restored = !!App.model.findPage(doc, cur);
+      return { afterDelValid, afterUndoValid, restored };
+    })()`);
+    assert(r.afterDelValid, '删除当前页后当前页应有效');
+    assert(r.afterUndoValid, '撤销删除后当前页应有效');
+    assert(r.restored, '撤销应恢复被删除的页面');
+    return '删除/撤销后当前页均有效';
+  });
+
   // ---------- Service Worker：重启后缓存名与离线启动 ----------
   await check('Service Worker 重启后缓存名不丢失', async () => {
     const before = JSON.parse(await evaluate(`caches.keys().then((k) => JSON.stringify(k))`, true));
