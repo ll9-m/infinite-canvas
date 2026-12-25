@@ -15,6 +15,47 @@
 <link rel="stylesheet" href="css/effects.css">
 </head>
 <body>
+<script>
+/* 启动看门狗（内联，不依赖任何外部 JS 与 CSS）：
+   应用 12 秒仍未初始化完成时显示可读提示与重试入口，
+   避免脚本链路失败或资源挂起时窗口只停在背景色。就绪后自动消失。 */
+(function () {
+  var overlay = null;
+  function ready() {
+    try {
+      return !!(window.App && window.App.el && window.App.el.pageStrip &&
+        window.App.el.pageStrip.children.length > 0);
+    } catch (err) { return false; }
+  }
+  function show() {
+    if (overlay) return;
+    overlay = document.createElement('div');
+    overlay.setAttribute('style',
+      'position:fixed;inset:0;z-index:9999;background:#1C1917;color:#E7E5E4;' +
+      'display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+      'gap:10px;font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;');
+    overlay.innerHTML =
+      '<div style="font-size:18px;font-weight:600;">加载较慢</div>' +
+      '<div style="font-size:13px;opacity:.75;">应用初始化未完成，可尝试重新加载。</div>' +
+      '<button id="watchdog-retry" style="padding:9px 26px;border-radius:10px;border:1px solid #7C3AED;' +
+      'background:#7C3AED;color:#fff;font-size:14px;cursor:pointer;">重新加载</button>' +
+      '<div style="font-size:12px;opacity:.55;">网络恢复后会自动重试</div>';
+    document.body.appendChild(overlay);
+    document.getElementById('watchdog-retry').addEventListener('click', function () {
+      location.reload();
+    });
+  }
+  var timer = setInterval(function () {
+    if (!ready()) return;
+    if (overlay) { overlay.remove(); overlay = null; }
+    clearInterval(timer);
+  }, 500);
+  setTimeout(function () { if (!ready()) show(); }, 12000);
+  window.addEventListener('online', function () {
+    if (overlay && document.body.contains(overlay)) location.reload();
+  });
+})();
+</script>
 <div id="app">
 
   <!-- ===== 顶部工具条 ===== -->

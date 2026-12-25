@@ -5,6 +5,9 @@
 //     · 改了 JS/CSS 但忘了改版本号 → 资源指纹变 → 缓存名同样变 → 用户照样拿到新资源
 //   （旧的 v1..v14 手动版本号已由这段自动派生取代）
 // 版本历史：
+//   v17 运行期缓存只读（去掉导航/静态回写，杜绝「新 HTML + 旧 JS」版本混合白屏）；
+//       activate 先接管页面再清理旧缓存；激活时校验缓存完整性；
+//       无缓存导航 8 秒超时返回可读兜底页；注册 URL 带版本（sw.js?v=），SW 精确自识别缓存
 //   v16 SW 重启后从已有缓存找回缓存名（否则退回空缓存：启动变慢、离线直接 504）
 //   v15 缓存名改为从 App.VERSION + 资源指纹自动派生；更新后等新 SW 激活再重载
 //   v14 导航改为先给缓存、后台更新，修复已缓存时的启动慢
@@ -77,10 +80,30 @@ const PENDING = PREFIX + 'pending';
 
 /* 找回本应用当前可用的缓存名：install 之后只有一份（activate 会清掉其余的），
    万一同时存在多份（新版本已装好但尚未接管），取内容最完整的那份。 */
+/* 本 SW 自己的版本号：注册 URL 带版本（sw.js?v=x.y.z），页面用运行中的
+   App.VERSION 注册，因此这里解析出的版本与页面一致。SW 被浏览器回收重启后，
+   全局变量丢失，靠它从已有缓存里精确找回「自己那一版」的缓存，
+   避免在「新版本已装好但尚未接管」期间误用别的版本的缓存（版本混合）。 */
+function ownVersion() {
+  try {
+    const url = (self.serviceWorker && self.serviceWorker.scriptURL) || '';
+    const m = url.match(/[?&]v=([^&]+)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
 async function resolveCache() {
   if (CACHE) return CACHE;
   try {
-    const keys = (await caches.keys()).filter((k) => k.startsWith(PREFIX));
+    const keys = (await caches.keys()).filter((k) => k.startsWith(PREFIX) && k !== PENDING);
+    const version = ownVersion();
+    let candidates = version
+      ? keys.filter((k) => k.indexOf(PREFIX + version + '-') === 0)
+      : keys;
+    /* 自己版本的缓存不在了（例如被外部清理）：退回全量扫描 */
+    if (!candidates.length) candidates = keys;
     let best = null;
     let bestScore = -1;
     for (const key of keys) {
@@ -143,24 +166,29 @@ async function fingerprintAssets() {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    /* 清理旧缓存：不能无限期挂着，否则旧版本资源会一直占着磁盘。
-       逐个删除并忽略失败，单个失败不影响激活。 */
+    /* 先接管：接管后页面请求立即由「本版缓存」完整服务。
+       删除旧缓存放最后 —— 接管前删缓存会把仍由旧 SW 服务的页面资源抽走
+       （请求瞬间变缓存未命中 → 走网络 → 慢网/离线时挂起甚至白屏）。 */
+    await self.clients.claim();
+
+    /* 激活时校验本版缓存完整性：条目数不足说明预缓存不完整（安装时部分失败），
+       重新从服务器预缓存一遍，避免「已安装但缓存为空」的启动事故。 */
     const current = await resolveCache();
+    try {
+      const count = (await (await caches.open(current)).keys()).length;
+      if (count < ASSETS.length) await refreshAssets();
+    } catch (err) {
+      await refreshAssets();
+    }
+
+    /* 全部就绪后再清理旧版本缓存：逐个删除并忽略失败，单个失败不影响激活。
+       不能无限期挂着，否则旧版本资源会一直占着磁盘。 */
     try {
       const keys = await caches.keys();
       await Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== current).map((k) => caches.delete(k).catch(() => false)));
     } catch (err) {
       // 清理失败不影响激活：新缓存仍可用，旧缓存下次再清
     }
-    /* 必须 claim：新 SW 才会接管当前页面，reload 才会走新缓存。
-       这步放在最后，保证前面的清理不会阻塞接管。 */
-    await self.clients.claim();
-
-    /* 新 SW 接管后，缓存里的资源可能还是旧 SW 提供的旧版本
-       （install 阶段的请求会被仍在接管的旧 SW 拦截）。
-       接管之后再从服务器刷新一遍，确保用户拿到的是最新内容。
-       这段在 claim 之后做，不影响新 SW 尽快接管页面。 */
-    refreshAssets();
   })());
 });
 
@@ -188,13 +216,16 @@ self.addEventListener('install', (e) => {
     /* 版本号与指纹并行读取：两者都只依赖网络，串行会让安装慢一倍 */
     const [version, fingerprint] = await Promise.all([readAppVersion(), fingerprintAssets()]);
     CACHE = PREFIX + version + '-' + fingerprint;
+    if (version === 'unknown') {
+      console.warn('[sw] 未能从 js/util.js 解析出应用版本号，缓存名将缺少版本段');
+    }
     const cache = await caches.open(CACHE);
     /* 单个资源失败不阻断安装 */
     await Promise.all(ASSETS.map(async (url) => {
       try {
         await cache.add(new Request(url, { cache: 'reload' }));
       } catch (err) {
-        // 忽略：下次访问仍会走 fetch 回填
+        // 忽略：激活时的完整性校验发现缺条目会重新预缓存
       }
     }));
     // 不自动 skipWaiting：等用户在应用里确认后再切换版本，避免正在编辑的内容被换掉
@@ -228,6 +259,34 @@ self.addEventListener('message', (e) => {
   }
 });
 
+/* 兜底页：没有缓存且网络挂起/失败时返回一张可读的页面，
+   提示用户并保留恢复入口；网络恢复后自动重载。
+   不让窗口停在背景色上让用户以为应用坏了。 */
+function offlineFallbackPage() {
+  const html = [
+    '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<title>无限画布 · 加载失败</title><style>',
+    'html,body{height:100%;margin:0}',
+    'body{display:flex;align-items:center;justify-content:center;background:#1C1917;color:#E7E5E4;',
+    'font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}',
+    '.box{text-align:center;max-width:32em;padding:24px;line-height:1.7}',
+    'h1{font-size:20px;margin:0 0 8px}p{font-size:14px;opacity:.75;margin:0 0 20px}',
+    'button{padding:10px 28px;border-radius:10px;border:1px solid #7C3AED;background:#7C3AED;color:#fff;',
+    'font-size:15px;cursor:pointer}button:hover{filter:brightness(1.1)}',
+    '.tip{margin-top:14px;font-size:12px;opacity:.55}',
+    '</style></head><body><div class="box">',
+    '<h1>加载较慢</h1>',
+    '<p>页面打开超时：本地没有可用的离线缓存，网络请求一直没有完成。</p>',
+    '<button onclick="location.reload()">重新加载</button>',
+    '<div class="tip" id="tip">网络恢复后会自动重试</div>',
+    '</div><script>',
+    'window.addEventListener("online",function(){var t=document.getElementById("tip");if(t)t.textContent="网络已恢复，正在重新加载…";setTimeout(function(){location.reload()},600)});',
+    '</scr' + 'ipt></body></html>'
+  ].join('');
+  return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
@@ -239,44 +298,45 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // 导航请求：已缓存时先给缓存、后台再更新；首次访问（无缓存）才等待网络
-  // 不在这里直接等网络：否则每次启动都会被 HTML 的网络往返阻塞。
+  // 导航请求：命中缓存直接返回（运行期缓存只读，绝不回写）。
+  // 在这里回写会让旧缓存混进新版本 HTML，形成「新 HTML + 旧 JS」的混合版本，
+  // 脚本依赖对不上、报错又不在界面上可见，表现为长时间空白。
+  // 版本更新只通过新 worker 安装完成。
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
       const cache = await caches.open(await resolveCache());
       const cached = await cache.match('./index.html') || await cache.match('./');
-      const network = fetch(req).then((res) => {
-        if (!res || !res.ok) return res;
-        const copy = res.clone();
-        // 网络刷新不能阻塞缓存响应；waitUntil 保证写回在 SW 结束前完成
-        return cache.put('./index.html', copy).then(() => res, () => res);
-      }).catch(() => null);
       if (cached) {
-        e.waitUntil(network);
         return cached;
       }
-      const res = await network;
-      return res || new Response('离线且没有缓存', { status: 504, statusText: 'Offline' });
+      // 没有缓存才走网络；挂起超过 8 秒就给兜底页
+      let timer;
+      const timeout = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), 8000);
+      });
+      try {
+        const res = await Promise.race([fetch(req), timeout]);
+        clearTimeout(timer);
+        if (res) return res;
+      } catch (err) {
+        clearTimeout(timer);
+      }
+      return offlineFallbackPage();
     })());
     return;
   }
 
-  // 静态资源：先给缓存、后台再更新（stale-while-revalidate）
-  // 网络优先会让每次启动都要等网络往返；离线时更是先失败再回落缓存，首屏明显变慢。
+  // 静态资源：命中缓存直接返回；未命中才走网络，且不回写（运行期缓存只读）。
+  // 不做 stale-while-revalidate：后台回写同样会把新文件混进旧缓存。
   e.respondWith(
     resolveCache().then((name) => caches.open(name)).then(async (cache) => {
       const cached = await cache.match(req);
-      const network = fetch(req).then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          // 用 waitUntil 保住这次写入：否则 SW 在 put 完成前被终止，缓存就白更新了
-          e.waitUntil(cache.put(req, copy));
-        }
-        return res;
-      }).catch(() => null);
-      if (cached) { e.waitUntil(network); return cached; }
-      const res = await network;
-      return res || new Response('离线且没有缓存', { status: 504, statusText: 'Offline' });
+      if (cached) return cached;
+      try {
+        return await fetch(req);
+      } catch (err) {
+        return new Response('离线且没有缓存', { status: 504, statusText: 'Offline' });
+      }
     })
   );
 });

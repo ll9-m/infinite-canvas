@@ -43,6 +43,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let offline = false;
 let serveProbe = false;
+let hangNavigation = false;
 const REFRESH_PROBE = 'sw-refresh-probe';
 const requestLog = [];
 const server = http.createServer(async (req, res) => {
@@ -56,6 +57,11 @@ const server = http.createServer(async (req, res) => {
     // Simulate a dead network, not a slow server.
     req.socket.destroy();
     return;
+  }
+  if (hangNavigation && isNavigationFetch) {
+    // Hold the document request open far beyond the service worker's 8s
+    // timeout, to exercise the readable fallback page (缓存为空 + 网络挂起).
+    await sleep(30000);
   }
   if (isNavigationFetch) await sleep(NAV_DELAY_MS);
 
@@ -232,48 +238,69 @@ try {
   assert(await evaluate('!!(navigator.serviceWorker && navigator.serviceWorker.controller)'), 'Service Worker 没有接管页面');
   assert(first.state.errors.length === 0, '首次启动出现页面错误：' + first.state.errors.join('; '));
 
-  // 2) Warm launch under a slow navigation network: cached shell must be instant,
-  //    and the service worker must still start a background network refresh.
+  // 2) Warm launch under a slow navigation network: the cached shell must be
+  //    instant and strictly cache-only — no background navigation fetch and no
+  //    write-back (runtime cache is read-only; mixed versions must be impossible).
   serveProbe = true;
   const warm = await navigateAndMeasure();
   const warmReady = warm.state.marks.appReady;
   await sleep(250);
-  const refreshStarted = requestLog.slice(warm.fromIndex).some((r) => r.isNavigationFetch);
+  const navFetches = requestLog.slice(warm.fromIndex).some((r) => r.isNavigationFetch);
   assert(warm.state.controlled, '二次启动没有被 Service Worker 控制');
   assert(warm.state.errors.length === 0, '二次启动出现页面错误：' + warm.state.errors.join('; '));
-  assert(!warm.state.hasRefreshProbe, '缓存响应不应等待本次网络刷新完成');
-  assert(refreshStarted, '二次启动没有在后台向服务器发起导航刷新请求');
+  assert(!warm.state.hasRefreshProbe, '缓存响应不应包含本次服务器上的新探针（应严格来自缓存）');
+  assert(!navFetches, '运行期缓存只读：二次启动不应再向服务器发起导航请求');
   assert(
     warmReady < FAST_WARM_BUDGET_MS,
     `二次启动耗时为 ${Math.round(warmReady)} ms，超过 ${FAST_WARM_BUDGET_MS} ms 预算（导航被 ${NAV_DELAY_MS} ms 网络延迟阻塞）`
   );
-  let refreshedCache = false;
-  for (let i = 0; i < 60; i++) {
-    try {
-      const cachedHtml = await evaluate(`(async () => {
-        const keys = await caches.keys();
-        const key = keys.find((k) => k.indexOf('infinite-canvas-pwa-') === 0);
-        if (!key) return '';
-        const cache = await caches.open(key);
-        const response = await cache.match(location.origin + '/index.html');
-        return response ? await response.text() : '';
-      })()`, true);
-      if (cachedHtml.includes('name="' + REFRESH_PROBE + '"')) { refreshedCache = true; break; }
-    } catch {}
-    await sleep(100);
-  }
-  assert(refreshedCache, '后台刷新没有把最新 HTML 写回缓存');
+  // 缓存必须仍是首次安装时的那份（不含探针）：证明运行期没有任何回写。
+  const cachedHtml = await evaluate(`(async () => {
+    const keys = await caches.keys();
+    const key = keys.find((k) => k.indexOf('infinite-canvas-pwa-') === 0);
+    if (!key) return '';
+    const cache = await caches.open(key);
+    const response = await cache.match(location.origin + '/index.html');
+    return response ? await response.text() : '';
+  })()`, true);
+  assert(!cachedHtml.includes('name="' + REFRESH_PROBE + '"'), '运行期缓存只读被破坏：缓存里的 index.html 被回写成了新内容');
 
-  // 3) Offline warm launch: a dead network must still open the refreshed cache.
+  // 3) Offline warm launch: a dead network must still open from the intact cache.
   offline = true;
   const offlineLaunch = await navigateAndMeasure();
   assert(offlineLaunch.state.controlled, '离线二次启动没有被 Service Worker 控制');
   assert(offlineLaunch.state.errors.length === 0, '离线启动出现页面错误：' + offlineLaunch.state.errors.join('; '));
-  assert(offlineLaunch.state.hasRefreshProbe, '离线启动没有使用后台刷新后的最新 HTML 缓存');
+  assert(!offlineLaunch.state.hasRefreshProbe, '离线启动应使用缓存里的完整版本，而不是新的网络内容');
   assert(
     offlineLaunch.state.marks.appReady < FAST_WARM_BUDGET_MS,
     `离线启动耗时为 ${Math.round(offlineLaunch.state.marks.appReady)} ms，超过 ${FAST_WARM_BUDGET_MS} ms 预算`
   );
+
+  // 4) 极端路径（缓存为空 + 文档请求挂起）：SW 应在约 8 秒内返回可读的兜底页，
+  //    而不是让窗口停在背景色（对照 blank-screen postmortem 的复现步骤）。
+  offline = false;
+  await evaluate(`(async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((k) => caches.delete(k)));
+    return true;
+  })()`, true);
+  hangNavigation = true;
+  const fallbackStarted = Date.now();
+  await send('Page.navigate', { url: base });
+  let fallbackShown = null;
+  for (let i = 0; i < 80; i++) {
+    try {
+      const found = await evaluate(`(() => {
+        const t = document.body && document.body.textContent || '';
+        return t.indexOf('加载较慢') >= 0 && t.indexOf('重新加载') >= 0;
+      })()`);
+      if (found) { fallbackShown = Date.now() - fallbackStarted; break; }
+    } catch {}
+    await sleep(200);
+  }
+  hangNavigation = false;
+  assert(fallbackShown !== null, '缓存为空且文档请求挂起时，8 秒左右没有出现可读的兜底页');
+  assert(fallbackShown < 11000, `兜底页出现耗时 ${fallbackShown} ms，应远小于 11 秒`);
 
   results = {
     ok: true,
@@ -282,8 +309,9 @@ try {
     firstLoadMs: Math.round(first.state.marks.appReady),
     warmAppReadyMs: Math.round(warmReady),
     offlineAppReadyMs: Math.round(offlineLaunch.state.marks.appReady),
-    backgroundRefreshStarted: refreshStarted,
-    backgroundRefreshCached: refreshedCache
+    backgroundNavFetches: navFetches,
+    cacheReadOnly: !cachedHtml.includes('name="' + REFRESH_PROBE + '"'),
+    fallbackShownMs: fallbackShown
   };
   console.log(JSON.stringify(results, null, 2));
 } catch (error) {

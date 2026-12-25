@@ -12,7 +12,7 @@
   var waitingWorker = null;
   var installPrompt = null;
 
-  pwa.VERSION = App.VERSION || '1.3.6';
+  pwa.VERSION = App.VERSION || '1.3.7';
 
   /* ---------- 环境探测 ---------- */
 
@@ -46,7 +46,9 @@
 
   pwa.register = function () {
     if (!pwa.supported() || !pwa.isSecure()) return Promise.resolve(null);
-    return navigator.serviceWorker.register('sw.js', { scope: './' }).then(function (r) {
+    /* 注册 URL 带上当前应用版本：版本变化 → 脚本 URL 变化 → 浏览器自动重装新 worker；
+       SW 内部也用这个版本精确找回自己那一版的缓存（见 sw.js ownVersion）。 */
+    return navigator.serviceWorker.register('sw.js?v=' + encodeURIComponent(App.VERSION || 'dev'), { scope: './' }).then(function (r) {
       reg = r;
       watchWorker(r);
       return r;
@@ -99,30 +101,44 @@
         App.toast('尚未注册离线缓存，请用 http://localhost 打开页面', true);
         return 'none';
       }
-      return r.update().then(function () {
-        if (r.waiting) {
-          waitingWorker = r.waiting;
-          promptUpdate();
-          return 'update';
-        }
-        if (r.installing) {
-          var installing = r.installing;
-          return new Promise(function (resolve) {
-            installing.addEventListener('statechange', function () {
-              if (installing.state === 'installed') {
-                waitingWorker = installing;
-                promptUpdate();
-                resolve('update');
-              } else if (installing.state === 'activated' || installing.state === 'redundant') {
-                App.toast('已是最新版本');
-                resolve('latest');
-              }
+      /* 先问服务器拿最新版本号（?__fresh 绕过 SW 与 HTTP 缓存）：
+         版本不同就用新 scriptURL 重新注册，浏览器会自动安装新 worker；
+         版本相同或探测失败才退回 sw.js 字节级复查。 */
+      return fetch('js/util.js?__fresh=' + Date.now(), { cache: 'reload' })
+        .then(function (res) { return res.ok ? res.text() : ''; })
+        .then(function (text) {
+          var m = text.match(/App\.VERSION\s*=\s*'([^']*)'/);
+          var latest = m ? m[1] : null;
+          if (latest && latest !== App.VERSION) {
+            return navigator.serviceWorker.register('sw.js?v=' + encodeURIComponent(latest), { scope: './' })
+              .then(function (nr) { reg = nr; watchWorker(nr); return nr; });
+          }
+          return r.update().then(function () { return r; });
+        })
+        .then(function (rr) {
+          if (rr.waiting) {
+            waitingWorker = rr.waiting;
+            promptUpdate();
+            return 'update';
+          }
+          if (rr.installing) {
+            var installing = rr.installing;
+            return new Promise(function (resolve) {
+              installing.addEventListener('statechange', function () {
+                if (installing.state === 'installed') {
+                  waitingWorker = installing;
+                  promptUpdate();
+                  resolve('update');
+                } else if (installing.state === 'activated' || installing.state === 'redundant') {
+                  App.toast('已是最新版本');
+                  resolve('latest');
+                }
+              });
             });
-          });
-        }
-        App.toast('已是最新版本');
-        return 'latest';
-      });
+          }
+          App.toast('已是最新版本');
+          return 'latest';
+        });
     }).catch(function (err) {
       App.toast('检查更新失败：' + (err && err.message ? err.message : '未知错误'), true);
       return 'error';
