@@ -11,6 +11,7 @@
   var reg = null;
   var waitingWorker = null;
   var installPrompt = null;
+  var promptShown = false;
 
   pwa.VERSION = App.VERSION || '1.3.7';
 
@@ -79,26 +80,28 @@
     }
   }
 
+  /* 发现有新版本待安装：弹窗询问是否更新（用户确认后才重载，避免后台自动切换导致白屏） */
   function notifyUpdate() {
-    if (!App.toast) return;
-    App.toast('发现新版本，可在「设置 → 应用与更新」里点击「检查更新」完成升级');
+    if (promptShown) return;
+    promptUpdate();
   }
 
   /* ---------- 检查更新 ---------- */
 
-  pwa.checkUpdate = function () {
+  /* silent=true 用于后台自动检查：无更新或失败时不弹提示，只在发现新版本时弹窗询问 */
+  pwa.checkUpdate = function (silent) {
     if (!pwa.supported()) {
-      App.toast('当前浏览器不支持 Service Worker，无法离线使用', true);
+      if (!silent) App.toast('当前浏览器不支持 Service Worker，无法离线使用', true);
       return Promise.resolve('unsupported');
     }
     if (!pwa.isSecure()) {
-      App.toast('请用 http://localhost 或 https 打开页面才能启用离线缓存', true);
+      if (!silent) App.toast('请用 http://localhost 或 https 打开页面才能启用离线缓存', true);
       return Promise.resolve('insecure');
     }
     return navigator.serviceWorker.getRegistration().then(function (r) {
       reg = r;
       if (!r) {
-        App.toast('尚未注册离线缓存，请用 http://localhost 打开页面', true);
+        if (!silent) App.toast('尚未注册离线缓存，请用 http://localhost 打开页面', true);
         return 'none';
       }
       /* 先问服务器拿最新版本号（?__fresh 绕过 SW 与 HTTP 缓存）：
@@ -130,23 +133,25 @@
                   promptUpdate();
                   resolve('update');
                 } else if (installing.state === 'activated' || installing.state === 'redundant') {
-                  App.toast('已是最新版本');
+                  if (!silent) App.toast('已是最新版本');
                   resolve('latest');
                 }
               });
             });
           }
-          App.toast('已是最新版本');
+          if (!silent) App.toast('已是最新版本');
           return 'latest';
         });
     }).catch(function (err) {
-      App.toast('检查更新失败：' + (err && err.message ? err.message : '未知错误'), true);
+      if (!silent) App.toast('检查更新失败：' + (err && err.message ? err.message : '未知错误'), true);
       return 'error';
     });
   };
 
   /* 新版本提示：确认后切换 */
   function promptUpdate() {
+    if (promptShown) return;
+    promptShown = true;
     App.dialog.open({
       title: '发现新版本',
       content: '应用已下载新版本，切换后会重新载入页面。',
@@ -175,6 +180,7 @@
      旧 SW 会返回它缓存里的旧文件 —— 于是新 SW 缓存的仍是旧版本，
      用户更新后看到的还是旧内容。接管之后再刷新一次才拿得到最新资源。 */
   pwa.applyUpdate = function () {
+    promptShown = false;
     if (!waitingWorker) {
       hardReload();
       return;
@@ -262,7 +268,9 @@
     });
   };
 
-  /* 主动请求一次更新检查（应用启动后延迟执行，避免影响首屏） */
+  /* 启动后后台自动检查更新：延迟执行，避免影响首屏。
+     发现新版本时弹窗询问是否更新（用户确认后才切换，避免自动重载导致白屏加载）；
+     无新版本则静默完成，不打扰使用。 */
   pwa.startupCheck = function () {
     setTimeout(function () {
       if (!pwa.supported() || !pwa.isSecure()) return;
@@ -272,6 +280,9 @@
         watchWorker(r);
       }).catch(function () {
         /* 取不到注册信息就忽略 */
+      }).then(function () {
+        /* 再向服务器核对一次最新版本号，保证发布后首次打开就能发现 */
+        return pwa.checkUpdate(true);
       });
     }, 3000);
   };
