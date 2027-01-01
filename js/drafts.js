@@ -94,13 +94,24 @@
     }
   };
 
-  draft.create = function (name, doc) {
+  /* 草稿库元数据变化（重命名、复制）：文档没变，但整库要落盘，
+     否则刷新后名称回退、副本消失。与自动保存开关保持一致。 */
+  function saveLibrary() {
+    if (App.settings && !App.settings.get('autoSave')) return;
+    App.storage.scheduleSave(function () {
+      return draft.payload();
+    });
+  }
+
+  /* meta 可沿用备份里的 id 与时间戳（草稿 id 是整库备份重复导入时去重的依据） */
+  draft.create = function (name, doc, meta) {
+    meta = meta || {};
     var base = name || ('草稿 ' + (App.state.drafts.length + 1));
     var d = {
-      id: uid(),
+      id: meta.id || uid(),
       name: draft.uniqueName(base),
-      createdAt: now(),
-      updatedAt: now(),
+      createdAt: meta.createdAt || now(),
+      updatedAt: meta.updatedAt || now(),
       doc: doc || App.model.createDoc()
     };
     App.state.drafts.push(d);
@@ -143,8 +154,10 @@
       if (d.id === id) target = d;
     });
     if (!target) return false;
+    if (target.name === v) return true;
     target.name = v;
     if (id === App.state.draftId) draft.renderName();
+    saveLibrary();
     return true;
   };
 
@@ -189,6 +202,7 @@
     };
     App.state.drafts.splice(App.state.drafts.indexOf(src) + 1, 0, copy);
     draft.renderName();
+    saveLibrary();
     return copy;
   };
 

@@ -88,6 +88,11 @@
   };
 
   App.onDocumentChanged = function () {
+    /* 撤销 / 导入 / 删除页面后当前页 id 可能指向已不存在的页面（状态栏会显示「第 0 页」），
+       在这里统一校正，不必逐个命令补。 */
+    if (App.state.doc && App.ensureCurrentPage) {
+      App.ensureCurrentPage(App.state.doc, App.state.currentPageId);
+    }
     /* 撤销/重做可能使选中的对象失效，先清理无效选中，
        避免属性面板与几何计算拿到空引用。 */
     pruneSelection();
@@ -100,10 +105,13 @@
     App.updateStatus();
     App.renderPageStrip();
 
+    /* 当前文档可能被整体替换（新草稿 / 导入）：写回当前草稿条目。
+       这只是内存同步，草稿库的复制 / 导出 / 缩略图都依赖它，与是否自动保存无关。 */
+    App.draft.syncDoc();
+
     /* 自动保存可在设置中关闭 */
     if (!App.settings || App.settings.get('autoSave')) {
       /* 整库保存：草稿数量不设上限，全部草稿一起落盘 */
-      App.draft.syncDoc();
       App.storage.scheduleSave(function () {
         return App.draft.payload();
       });
@@ -160,7 +168,7 @@
             res.imported === 0);
         });
       }
-      if (jsonFiles.length) importJSONFiles(jsonFiles);
+      if (jsonFiles.length) App.importJSONFiles(jsonFiles);
     });
 
     document.addEventListener('paste', function (e) {

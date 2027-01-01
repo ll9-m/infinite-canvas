@@ -15,6 +15,9 @@
     App.state.currentPageId = doc.pages[0] ? doc.pages[0].id : null;
   }
 
+  /* 供其它模块（撤销导入、统一的变更通知）复用 */
+  App.ensureCurrentPage = ensureCurrentPage;
+
   /* ---------- 页面管理 ---------- */
 
   App.addPage = function () {

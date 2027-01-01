@@ -18,10 +18,10 @@
     newDocument();
   }
 
-  /* 导入草稿 JSON（支持多文件）：
-     - 单个文件：替换当前文档（保持原有「导入即载入」的语义）
-     - 多个文件：逐个导入的页面追加到当前文档末尾，避免丢失现有内容 */
-  function importJSONFiles(files) {
+/* 导入草稿 JSON（支持多文件）：
+     - 「导入为新草稿」：每个文件成为一份独立草稿，不动现有内容
+     - 「合并到当前草稿」：文件里的页面追加到当前文档末尾（单文件、多文件一致），可撤销 */
+function importJSONFiles(files) {
     var list = Array.prototype.slice.call(files || []);
     if (!list.length) return;
 
@@ -110,12 +110,36 @@
     App.toast(msg, errors.length > 0);
   }
 
-  /* 合并到当前草稿：单文件替换当前文档，多文件追加页面 */
+  /* 合并进当前草稿的页面要重新生成 id：文件里的页面 / 元素 id 可能与当前文档撞车
+     （典型场景：把本草稿导出的页面再合并回来）。撞 id 会让 findElement 定位到原件、
+     两个缩略图同时高亮、批量删除连带删掉原页面。
+     连线两端与思维导图父子关系按「旧 id → 新 id」重定向；引用了不在本批页面里的 id
+     则清空，避免副本指向原件。 */
+  function regenerateIds(pages) {
+    var idMap = {};
+    pages.forEach(function (page) {
+      page.elements.forEach(function (el) {
+        el.newId = App.model.uid(el.type);
+        idMap[el.id] = el.newId;
+      });
+    });
+    pages.forEach(function (page) {
+      page.id = App.model.uid('page');
+      page.elements.forEach(function (el) {
+        el.id = el.newId;
+        delete el.newId;
+        if (el.type === 'connector') {
+          el.fromId = idMap[el.fromId] || null;
+          el.toId = idMap[el.toId] || null;
+        }
+        if (el.type === 'mindNode' && el.parentId) el.parentId = idMap[el.parentId] || null;
+      });
+    });
+  }
+
+  /* 合并到当前草稿：所有文件的页面追加到当前文档末尾（单文件也一样）。
+     作为一条历史记录，撤销时只移除导入的页面并校正当前页。 */
   function mergeIntoCurrent(items, errors) {
-    if (items.length === 1) {
-      importJSONFile(items[0].file);
-      return;
-    }
     var importedPages = [];
     items.forEach(function (it) {
       var check = App.model.validate(it.parsed);
@@ -129,22 +153,28 @@
       App.toast(errors.length ? errors[0] : '导入失败', true);
       return;
     }
+    regenerateIds(importedPages);
+
     var doc = App.state.doc;
-    var before = doc.pages.length;
+    var prevPageId = App.state.currentPageId;
+    var firstId = importedPages[0].id;
 
     App.history.execute({
-      label: '导入 ' + importedPages.length + ' 个草稿',
+      label: '导入 ' + importedPages.length + ' 个页面',
       apply: function () {
         importedPages.forEach(function (p) {
           doc.pages.push(p);
         });
+        App.state.currentPageId = firstId;
       },
       revert: function () {
-        doc.pages.length = before;
+        doc.pages = doc.pages.filter(function (p) {
+          return importedPages.indexOf(p) === -1;
+        });
+        if (App.ensureCurrentPage) App.ensureCurrentPage(doc, prevPageId);
       }
     });
 
-    App.state.currentPageId = importedPages[0].id;
     App.state.selection = [];
     App.onDocumentChanged();
 
@@ -153,51 +183,46 @@
     App.toast(msg, errors.length > 0);
   }
 
-  /* 导入草稿库备份文件：还原其中的全部草稿 */
+  /* 导入草稿库备份文件：还原其中的全部草稿。
+     同 id 的草稿已存在时跳过 —— 同一份备份重复导入不会翻倍，也不会覆盖现有内容。 */
   function importLibraryFiles(libs, errors) {
     var created = 0;
+    var skipped = 0;
+    var broken = 0;
+    var existing = {};
+    App.state.drafts.forEach(function (d) {
+      existing[d.id] = true;
+    });
     libs.forEach(function (it) {
       var list = it.parsed.drafts || [];
       list.forEach(function (d) {
         var check = App.model.validate(d.doc);
-        if (!check.ok) return;
-        App.draft.create(d.name || ('草稿 ' + (created + 1)), check.doc);
+        if (!check.ok) {
+          broken += 1;
+          return;
+        }
+        if (d.id && existing[d.id]) {
+          skipped += 1;
+          return;
+        }
+        /* 沿用备份里的 id 与时间戳：草稿 id 是再次导入时去重的依据 */
+        var entry = App.draft.create(d.name || ('草稿 ' + (created + 1)), check.doc, {
+          id: d.id,
+          createdAt: d.createdAt,
+          updatedAt: d.updatedAt
+        });
+        existing[entry.id] = true;
         created += 1;
       });
     });
-    if (!created) {
-      App.toast(errors.length ? errors[0] : '草稿库文件里没有可用草稿', true);
+    if (!created && !skipped) {
+      App.toast(errors.length ? errors[0] : (broken ? '草稿库文件里的草稿数据损坏' : '草稿库文件里没有可用草稿'), true);
       return;
     }
     var msg = '已从草稿库文件导入 ' + created + ' 个草稿';
-    if (errors.length) msg += '（' + errors.length + ' 个文件失败）';
-    App.toast(msg, errors.length > 0);
-  }
-
-  function importJSONFile(file) {
-    App.storage.readFileAsText(file).then(function (text) {
-      var parsed;
-      try {
-        parsed = JSON.parse(text);
-      } catch (err) {
-        App.toast('导入失败：文件不是合法 JSON', true);
-        return;
-      }
-      var check = App.model.validate(parsed);
-      if (!check.ok) {
-        App.toast('导入失败：' + check.error, true);
-        return;
-      }
-      App.state.doc = check.doc;
-      App.state.currentPageId = check.doc.pages[0].id;
-      App.state.selection = [];
-      App.history.clear();
-      App.overlay.clear();
-      App.onDocumentChanged();
-      App.toast('已导入草稿：' + file.name);
-    }).catch(function (err) {
-      App.toast('导入失败：' + (err.message || '未知错误'), true);
-    });
+    if (skipped) msg += '（跳过 ' + skipped + ' 个已存在的草稿）';
+    if (broken) msg += '（' + broken + ' 个草稿数据损坏）';
+    App.toast(msg, broken > 0);
   }
 
 /* 供其它模块调用 */
