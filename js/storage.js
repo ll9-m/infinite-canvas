@@ -172,6 +172,17 @@
     });
   }
 
+  /* 采用一个文件夹句柄并持久化到 IndexedDB（选择器与测试 / 外部入口共用） */
+  storage.adoptFolder = function (handle) {
+    dirHandle = handle;
+    return idbPut(HANDLE_STORE, DIR_KEY, handle).then(function () {
+      storage.detail = handle.name || '本地文件夹';
+      return true;
+    }).catch(function () {
+      return false;
+    });
+  };
+
   /* 选择本地文件夹 */
   storage.pickFolder = function () {
     if (!filesAvailable()) {
@@ -179,11 +190,9 @@
       return Promise.resolve(false);
     }
     return global.showDirectoryPicker({ mode: 'readwrite' }).then(function (handle) {
-      dirHandle = handle;
-      return idbPut(HANDLE_STORE, DIR_KEY, handle).then(function () {
-        storage.detail = handle.name || '本地文件夹';
-        App.toast('已连接本地文件夹「' + storage.detail + '」');
-        return true;
+      return storage.adoptFolder(handle).then(function (ok) {
+        if (ok) App.toast('已连接本地文件夹「' + storage.detail + '」');
+        return ok;
       });
     }).catch(function (err) {
       if (err && err.name === 'AbortError') return false;
@@ -192,13 +201,20 @@
     });
   };
 
-  /* 重新授权已保存的文件夹（需用户手势） */
+  /* 重新授权已保存的文件夹（需用户手势）。
+     启动时若没走 files 分支，句柄还没从 IndexedDB 读出来，这里补读 */
   storage.reconnectFolder = function () {
-    if (!dirHandle) return Promise.resolve(false);
-    return ensurePermission(true).then(function (ok) {
-      if (ok) App.toast('已重新连接本地文件夹');
-      else App.toast('未获得文件夹访问权限', true);
-      return ok;
+    var load = dirHandle ? Promise.resolve(dirHandle) : idbGet(HANDLE_STORE, DIR_KEY).catch(function () { return null; });
+    return load.then(function (handle) {
+      dirHandle = handle || null;
+      if (!dirHandle) return false;
+      return ensurePermission(true).then(function (ok) {
+        if (ok) {
+          storage.detail = dirHandle.name || '本地文件夹';
+          App.toast('已重新连接本地文件夹「' + storage.detail + '」');
+        } else App.toast('未获得文件夹访问权限', true);
+        return ok;
+      });
     });
   };
 
@@ -281,30 +297,51 @@
   storage.backendLabel = function () {
     if (storage.mode === 'idb') return 'IndexedDB（容量大）';
     if (storage.mode === 'files') return '本地文件夹' + (storage.detail ? '「' + storage.detail + '」' : '');
-    return '浏览器本地存储（约 5MB）';
+    /* 回落到浏览器存储时带上原因，用户才知道要去「重新授权」 */
+    return '浏览器本地存储（约 5MB）' + (storage.detail ? ' · ' + storage.detail : '');
   };
 
   /* 初始化后端：选定并预读草稿库 */
   storage.init = function (preferred) {
     var want = preferred || detectMode();
     var chain;
+    storage.detail = '';
 
     if (want === 'files') {
       chain = idbGet(HANDLE_STORE, DIR_KEY).then(function (handle) {
-        dirHandle = handle || null;
-        if (handle) storage.detail = handle.name || '本地文件夹';
-        return filesReadLibrary();
-      }).then(function (data) {
-        if (data) {
+        /* 内存里已有句柄（刚选的 / 刚授权的）就直接用：IndexedDB 读出来的是结构化克隆副本 */
+        dirHandle = dirHandle || handle || null;
+        if (!dirHandle) return { ok: false, reason: '（本地文件夹未连接，先用浏览器存储）' };
+        storage.detail = dirHandle.name || '本地文件夹';
+        return ensurePermission(false).then(function (granted) {
+          if (!granted) return { ok: false, reason: '（本地文件夹需要重新授权，先用浏览器存储）' };
+          return filesReadLibrary().then(function (data) {
+            return { ok: true, data: data };
+          });
+        });
+      }).then(function (r) {
+        if (r.ok) {
           storage.mode = 'files';
-          storage.cached = data;
-          return true;
+          if (r.data) {
+            storage.cached = r.data;
+            return true;
+          }
+          /* 文件夹可用但还没有 草稿库.json（刚选的空文件夹，或文件被删了）：
+             仍进入 files 模式，首次保存时创建文件。原先读不到文件就回落到浏览器存储，
+             而写文件又只在 files 模式发生，全新文件夹永远激活不了。
+             用其它后端的旧副本做种子，避免看起来像草稿全丢了 */
+          return idbReadLibrary().catch(function () { return null; }).then(function (seed) {
+            return seed ? seed : localRead();
+          }).then(function (seed) {
+            storage.cached = seed || null;
+            return true;
+          });
         }
-        /* 没有可读的文件夹 → 回落到本地副本 */
+        storage.detail = r.reason;
+        /* 没有可用的文件夹 → 回落到本地副本 */
         return localRead().then(function (local) {
           storage.mode = 'local';
           storage.cached = local;
-          storage.detail = '（本地文件夹未连接，先用浏览器存储）';
           return true;
         });
       });

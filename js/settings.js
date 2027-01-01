@@ -1109,10 +1109,28 @@
       });
       body.appendChild(pick);
 
+      /* 浏览器重启后文件夹权限会失效（设置里显示「需要重新授权」），这里给一个不用重选的入口 */
+      var reconnect = document.createElement('button');
+      reconnect.type = 'button';
+      reconnect.className = 'tb-btn tb-btn-text';
+      reconnect.textContent = '重新授权本地文件夹';
+      reconnect.addEventListener('click', function () {
+        App.storage.reconnectFolder().then(function (ok) {
+          if (!ok) return;
+          settings.set('storageMode', 'files');
+          App.storage.switchMode('files').then(function () {
+            setItemValue('storage', storageModeLabel());
+            updateStorageUsage(usage);
+          });
+        });
+      });
+      body.appendChild(reconnect);
+
       var tip = document.createElement('p');
       tip.className = 'set-hint';
       tip.textContent = '本地文件夹模式需要通过 http://localhost 打开页面（双击 index.html 时浏览器会禁用文件访问 API）；' +
-        '浏览器会记住你选择的文件夹，下次打开自动恢复。切换后端时当前草稿库会一并迁移，不会丢内容。';
+        '浏览器会记住你选择的文件夹，下次打开自动恢复；权限失效（重启浏览器后常见）时点「重新授权本地文件夹」即可，不用重选。' +
+        '切换后端时当前草稿库会一并迁移，不会丢内容。';
       body.appendChild(tip);
     }));
 

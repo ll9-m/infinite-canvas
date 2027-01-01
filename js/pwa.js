@@ -104,6 +104,7 @@
         if (!silent) App.toast('尚未注册离线缓存，请用 http://localhost 打开页面', true);
         return 'none';
       }
+      var latest = null;
       /* 先问服务器拿最新版本号（?__fresh 绕过 SW 与 HTTP 缓存）：
          版本不同就用新 scriptURL 重新注册，浏览器会自动安装新 worker；
          版本相同或探测失败才退回 sw.js 字节级复查。 */
@@ -111,7 +112,7 @@
         .then(function (res) { return res.ok ? res.text() : ''; })
         .then(function (text) {
           var m = text.match(/App\.VERSION\s*=\s*'([^']*)'/);
-          var latest = m ? m[1] : null;
+          latest = m ? m[1] : null;
           if (latest && latest !== App.VERSION) {
             return navigator.serviceWorker.register('sw.js?v=' + encodeURIComponent(latest), { scope: './' })
               .then(function (nr) { reg = nr; watchWorker(nr); return nr; });
@@ -129,6 +130,11 @@
             return new Promise(function (resolve) {
               installing.addEventListener('statechange', function () {
                 if (installing.state === 'installed') {
+                  /* 页面还没有任何 SW 接管 = 这是首次安装，不是更新：不能弹「发现新版本」 */
+                  if (!navigator.serviceWorker.controller) {
+                    resolve('latest');
+                    return;
+                  }
                   waitingWorker = installing;
                   promptUpdate();
                   resolve('update');
@@ -138,6 +144,15 @@
                 }
               });
             });
+          }
+          /* 新版本的 SW 已经接管、页面却还是旧版（上次更新中途失败后重载）：
+             没有新的 worker 可等，直接再走一次「刷新资源 + 重载」 */
+          var controller = navigator.serviceWorker.controller;
+          if (latest && latest !== App.VERSION && rr.active && rr.active.state === 'activated' &&
+              controller && controller.scriptURL === rr.active.scriptURL) {
+            waitingWorker = rr.active;
+            promptUpdate();
+            return 'update';
           }
           if (!silent) App.toast('已是最新版本');
           return 'latest';
@@ -156,6 +171,10 @@
       title: '发现新版本',
       content: '应用已下载新版本，切换后会重新载入页面。',
       width: '380px',
+      /* 「稍后」关掉弹窗后要允许下次检查再弹，否则这次会话里再也没有更新入口 */
+      onClose: function () {
+        promptShown = false;
+      },
       actions: [
         { label: '稍后' },
         {
@@ -186,6 +205,8 @@
       return;
     }
     var reloading = false;
+    var refreshDone = false;
+    var retries = 0;
 
     function reload() {
       if (reloading) return;
@@ -193,11 +214,23 @@
       hardReload();
     }
 
-    var refreshDone = false;
-
     function onMessage(event) {
       var data = event.data;
-      if (!data || data.type !== 'ASSETS_REFRESHED') return;
+      if (!data || data.type !== 'ASSETS_REFRESHED' || refreshDone) return;
+      if (data.failed && data.failed.length) {
+        /* 有资源没刷到（离线、服务器抖动）：此时缓存里新旧混杂，重载可能白屏。
+           保留当前页面，隔几秒让 SW 再补刷；只有整份刷完才重载。 */
+        if (retries < 3) {
+          retries += 1;
+          setTimeout(askForRefresh, 4000);
+          return;
+        }
+        refreshDone = true;
+        navigator.serviceWorker.removeEventListener('message', onMessage);
+        App.toast('新版本资源下载失败，已保留当前版本，请联网后再试', true);
+        promptShown = false;
+        return;
+      }
       refreshDone = true;
       navigator.serviceWorker.removeEventListener('message', onMessage);
       reload();
@@ -211,12 +244,21 @@
     });
 
     waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    /* 这个 worker 可能早已接管（上次更新中途失败后再试）：不会再有 controllerchange，直接请它刷新 */
+    var controller = navigator.serviceWorker.controller;
+    if (waitingWorker.state === 'activated' && controller && controller.scriptURL === waitingWorker.scriptURL) {
+      askForRefresh();
+    }
 
-    /* 兜底：新 SW 接管后没回执（例如离线），最多等 8 秒也要继续 */
+    /* SW 正在切换，消息可能丢失：2 秒没回执再问一次 */
     setTimeout(function () {
       if (!refreshDone) askForRefresh();
     }, 2000);
-    setTimeout(reload, 12000);
+    /* 12 秒还没刷完多半是慢网：不再盲目重载 —— 半新半旧的缓存会白屏，
+       继续等回执，刷完自然重载 */
+    setTimeout(function () {
+      if (!refreshDone) App.toast('新版本资源下载较慢，完成后会自动刷新…');
+    }, 12000);
   };
 
   /* 请当前接管的 SW 强制刷新一遍预缓存资源 */

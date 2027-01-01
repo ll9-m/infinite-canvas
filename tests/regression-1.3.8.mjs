@@ -43,13 +43,28 @@ function findBrowser() {
   return found;
 }
 
+/* 模拟发布的两个开关（④ Service Worker 用例使用）：
+   releaseVersion —— 改写 js/util.js 里的 App.VERSION：SW 注册 URL 与缓存名都跟着变，
+                     且 PREFIX 不变，才能复现「新旧两份缓存并存」的竞争
+   failAsset      —— 对某个资源返回 503，模拟刷新资源时服务器抖动 */
+let releaseVersion = null;
+let failAsset = null;
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   const rel = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
   try {
+    if (failAsset && rel === failAsset) {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end('unavailable');
+      return;
+    }
     const file = path.resolve(ROOT, '.' + rel);
     if (!file.startsWith(ROOT + path.sep)) throw new Error('invalid path');
-    const data = await fs.readFile(file);
+    let data = await fs.readFile(file);
+    if (rel === '/js/util.js' && releaseVersion) {
+      data = Buffer.from(data.toString('utf8').replace(/App\.VERSION\s*=\s*'[^']*'/, `App.VERSION = '${releaseVersion}'`));
+    }
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
@@ -987,6 +1002,162 @@ try {
     await evaluate('App.toggleMinimap(false)');
     assert(Math.abs(c.cx - 4100) < 5 && Math.abs(c.cy - 350) < 5, `视口中心应在 (4100,350)，实际 (${Math.round(c.cx)},${Math.round(c.cy)})`);
     return `视口中心 (${Math.round(c.cx)},${Math.round(c.cy)})`;
+  });
+
+  // =====================================================================
+  // ④ Service Worker 更新流程与本地文件夹后端
+  //    SW 用例会改变 worker / 缓存状态，放在最后；用同一前缀的两个版本来复现
+  //    「稍后 → 冷启动」时新旧两份缓存并存的竞争（update-flow 每个版本换前缀，测不到）。
+  // =====================================================================
+
+  const A = await evaluate('App.VERSION');
+  const B = '99.0.0';
+  const C = '99.0.1';
+  const DIALOG_UPDATE = `(() => { const o = document.querySelector('.modal-overlay'); const d = document.querySelector('[role=dialog]'); return !!(o && !o.hidden && d && d.textContent.indexOf('发现新版本') >= 0); })()`;
+  const clickDialogAction = (label) => evaluate(`(() => { const b = Array.from(document.querySelectorAll('.modal-overlay button')).find((x) => x.textContent.trim() === '${label}'); if (!b) return false; b.click(); return true; })()`);
+  const checkUpdate = () => evaluate(`Promise.race([App.pwa.checkUpdate(true), new Promise((_, reject) => setTimeout(() => reject(new Error('checkUpdate 超时')), 30000))])`);
+  const cachedUtilVersion = (version) => evaluate(`caches.keys().then((ks) => { const name = ks.find((k) => k.indexOf('-${version}-') > 0); return name ? caches.open(name).then((c) => c.match('./js/util.js')).then((r) => (r ? r.text() : '')).then((t) => { const m = t.match(/App\\.VERSION\\s*=\\s*'([^']*)'/); return m ? m[1] : ''; }) : ''; })`);
+
+  await check('首次安装（页面尚未被 SW 接管）不弹「发现新版本」', async () => {
+    // 用假的注册对象模拟「首个 worker 还在安装」：此时没有 controller，不是更新
+    await evaluate(`(() => {
+      const sw = navigator.serviceWorker;
+      window.__savedGetRegistration = sw.getRegistration;
+      const worker = new EventTarget(); worker.state = 'installing';
+      const reg = { installing: worker, waiting: null, active: null, update: () => Promise.resolve() };
+      sw.getRegistration = () => Promise.resolve(reg);
+      Object.defineProperty(sw, 'controller', { configurable: true, get: () => null });
+      window.__checkResult = null;
+      App.pwa.checkUpdate(true).then((r) => { window.__checkResult = r; });
+      setTimeout(() => { worker.state = 'installed'; worker.dispatchEvent(new Event('statechange')); }, 300);
+      return true;
+    })()`);
+    const result = await waitFor('window.__checkResult', 5000);
+    await sleep(300);
+    const dialogShown = await evaluate(DIALOG_UPDATE);
+    await evaluate(`(() => { const sw = navigator.serviceWorker; sw.getRegistration = window.__savedGetRegistration; delete sw.controller; if (!document.querySelector('.modal-overlay').hidden) App.dialog.close(); return true; })()`);
+    assert(result === 'latest', `应返回 latest，实际 ${result}`);
+    assert(!dialogShown, '首次安装不该弹「发现新版本」');
+    return '返回 latest，无弹窗';
+  });
+
+  await check('发现新版本点「稍后」后，再次检查更新会重新弹窗', async () => {
+    releaseVersion = B;
+    const found = await checkUpdate();
+    assert(found === 'update', `应发现新版本，实际 ${found}`);
+    assert(await evaluate(DIALOG_UPDATE), '应弹出「发现新版本」');
+    assert(await clickDialogAction('稍后'), '找不到「稍后」按钮');
+    await sleep(200);
+    assert(!(await evaluate(DIALOG_UPDATE)), '点「稍后」后弹窗应关闭');
+    const again = await checkUpdate();
+    assert(again === 'update', `再次检查应仍报告有更新，实际 ${again}`);
+    await sleep(200);
+    assert(await evaluate(DIALOG_UPDATE), '再次检查应重新弹窗（此前本次会话再也不会提醒）');
+    await clickDialogAction('稍后');
+    return '稍后后可再次提醒';
+  });
+
+  await check('「稍后」后冷启动：新版本接管并切到新版本缓存，重载后已是新版本', async () => {
+    // 模拟冷启动：浏览器回收全部 worker（等待中的新版本重启后丢失内存里的缓存名），再让它接管
+    await send('ServiceWorker.enable').catch(() => {});
+    await send('ServiceWorker.stopAllWorkers');
+    await sleep(300);
+    await evaluate(`navigator.serviceWorker.getRegistration().then((r) => { if (!r.waiting) throw new Error('没有等待中的新版本'); r.waiting.postMessage({ type: 'SKIP_WAITING' }); return true; })`);
+    const tookOver = await waitFor(`navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL.indexOf('v=${B}') > 0`, 15000);
+    assert(tookOver, '新版本没有接管页面');
+    const switched = await waitFor(`caches.keys().then((ks) => ks.some((k) => k.indexOf('-${B}-') > 0) && !ks.some((k) => k.indexOf('-${A}-') > 0))`, 15000);
+    const keys = await evaluate('caches.keys()');
+    assert(switched, `缓存应切到新版本、清掉旧版本，实际：${JSON.stringify(keys)}`);
+    // 没有页面配合刷新资源：接管时自己核对缓存里的版本号并刷新
+    let utilVersion = '';
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      utilVersion = await cachedUtilVersion(B);
+      if (utilVersion === B) break;
+      await sleep(200);
+    }
+    assert(utilVersion === B, `新版本缓存里的 js/util.js 仍是 ${utilVersion || '空'}，接管后应自己刷新`);
+    await load();
+    const now = await evaluate('App.VERSION');
+    assert(now === B, `重载后应是新版本 ${B}，实际 ${now}`);
+    return `缓存仅剩 ${keys.filter((k) => k.indexOf('-' + B + '-') > 0).join('')}，重载后版本 ${now}`;
+  });
+
+  await check('新版本资源部分下载失败时不重载（避免半新半旧白屏），恢复后可重新更新', async () => {
+    const before = await evaluate('App.VERSION');      // 不写死上一条的版本：上一条失败时本条仍可独立判断
+    releaseVersion = C;
+    failAsset = '/js/zoom.js';
+    const found = await checkUpdate();
+    assert(found === 'update', `应发现新版本，实际 ${found}`);
+    assert(await clickDialogAction('立即更新'), '找不到「立即更新」按钮');
+    // 3 次重试（间隔 4 秒）后放弃：保留当前版本并提示，不重载
+    const toast = await waitFor(`(() => { const t = document.getElementById('toast'); return t && !t.hidden && t.textContent.indexOf('下载失败') >= 0; })()`, 25000);
+    const still = await evaluate('App.VERSION');
+    assert(still === before, `资源没刷完就重载了：页面版本从 ${before} 变成 ${still}`);
+    assert(toast, '应提示「新版本资源下载失败」');
+    failAsset = null;
+    const again = await evaluate(`Promise.race([App.pwa.checkUpdate(false), new Promise((_, reject) => setTimeout(() => reject(new Error('checkUpdate 超时')), 30000))])`);
+    assert(again === 'update', `恢复后应仍能更新（新 SW 已接管但页面还是旧版），实际 ${again}`);
+    await sleep(200);
+    assert(await clickDialogAction('立即更新'), '找不到「立即更新」按钮');
+    const ready = await waitFor(`document.readyState === 'complete' && !!(window.App && App.state && App.state.doc) && App.VERSION === '${C}'`, 30000);
+    assert(ready, `资源恢复后重载应进入新版本 ${C}`);
+    await sleep(500);
+    return '失败不重载，恢复后更新到 ' + C;
+  });
+
+  // ---- 本地文件夹后端：用假的目录句柄代替系统选择器 ----
+  const FAKE_HANDLE = `(() => {
+    class FakeFile {
+      constructor(text) { this.text = text || ''; }
+      createWritable() { let buf = ''; const self = this; return { write: (s) => { buf += s; return Promise.resolve(); }, close: () => { self.text = buf; return Promise.resolve(); } }; }
+      getFile() { const self = this; return { text: () => Promise.resolve(self.text) }; }
+    }
+    class FakeDir {
+      constructor(o) { this.name = o.name; this.files = o.files || {}; this.perm = o.perm || 'granted'; }
+      queryPermission() { return Promise.resolve(this.perm); }
+      requestPermission() { this.perm = 'granted'; return Promise.resolve('granted'); }
+      getFileHandle(name, o) {
+        if (!this.files[name] && !(o && o.create)) return Promise.reject(new Error('NotFoundError'));
+        if (!this.files[name]) this.files[name] = new FakeFile('');
+        return Promise.resolve(this.files[name]);
+      }
+    }
+    window.__mkDir = (o) => new FakeDir(o || {});
+    return true;
+  })()`;
+
+  await check('选中空文件夹后进入本地文件夹模式并创建 草稿库.json（原先永远回落到浏览器存储）', async () => {
+    await evaluate(FAKE_HANDLE);
+    await evaluate('App.draft.rename(App.state.draftId, "文件夹里的草稿")');
+    await evaluate('App.storage.saveNow()');
+    const mode = await evaluate(`window.__dir = window.__mkDir({ name: '测试文件夹' }); App.storage.adoptFolder(window.__dir).then((ok) => ok ? App.storage.switchMode('files') : 'adopt 失败')`);
+    await sleep(500);
+    const state = await evaluate(`(() => { const f = window.__dir.files['草稿库.json']; let parsed = null; try { parsed = f ? JSON.parse(f.text) : null; } catch (e) {} return { mode: App.storage.mode, label: App.storage.backendLabel(), names: parsed && parsed.drafts ? parsed.drafts.map((d) => d.name) : null }; })()`);
+    assert(state.mode === 'files', `应进入 files 模式，实际 ${state.mode}（${state.label}）`);
+    assert(state.names && state.names.indexOf('文件夹里的草稿') >= 0, '草稿库.json 应被创建并写入当前草稿库：' + JSON.stringify(state.names));
+    return `${state.label}，文件内草稿：${state.names.join('、')}`;
+  });
+
+  await check('文件夹权限失效时回落到浏览器存储并提示原因，设置里可一键重新授权', async () => {
+    const before = await evaluate(`App.storage.init('files').then(() => ({ mode: App.storage.mode, label: App.storage.backendLabel() }))`);
+    assert(before.mode === 'files', `前置：应处于 files 模式，实际 ${before.mode}`);
+    await evaluate('window.__dir.perm = "prompt"; true');      // 模拟重启浏览器后权限失效
+    const lost = await evaluate(`App.storage.init('files').then(() => ({ mode: App.storage.mode, label: App.storage.backendLabel() }))`);
+    assert(lost.mode === 'local', `权限失效应回落到浏览器存储，实际 ${lost.mode}`);
+    assert(lost.label.indexOf('重新授权') >= 0, `后端说明应提示重新授权，实际「${lost.label}」`);
+    await evaluate('App.settings.open()');
+    await sleep(300);
+    const clicked = await evaluate(`(() => { const b = Array.from(document.querySelectorAll('.modal-overlay button')).find((x) => x.textContent.trim() === '重新授权本地文件夹'); if (!b) return false; b.click(); return true; })()`);
+    assert(clicked, '设置里应有「重新授权本地文件夹」按钮');
+    const restored = await waitFor(`App.storage.mode === 'files' && App.settings.get('storageMode') === 'files'`, 5000);
+    await evaluate('App.dialog.close()');
+    assert(restored, '重新授权后应回到本地文件夹模式');
+    const label = await evaluate('App.storage.backendLabel()');
+    // 收尾：断开文件夹，回到自动后端
+    await evaluate(`App.storage.forgetFolder().then(() => { App.settings.set('storageMode', 'auto'); return App.storage.switchMode('auto'); })`);
+    await sleep(500);
+    return `回落提示「${lost.label}」→ 重新授权后「${label}」`;
   });
 
   results = {

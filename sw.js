@@ -106,7 +106,9 @@ async function resolveCache() {
     if (!candidates.length) candidates = keys;
     let best = null;
     let bestScore = -1;
-    for (const key of keys) {
+    /* 只在候选里挑：新旧两份缓存并存（新版本已装好但尚未接管）时，
+       若遍历全部缓存，两份条目数相同就会先遇到旧的那份，随后 activate 把新缓存删掉 */
+    for (const key of candidates) {
       const entries = await (await caches.open(key)).keys();
       const hasIndex = entries.some((r) => new URL(r.url).pathname.endsWith('/index.html'));
       const score = (hasIndex ? 1000 : 0) + entries.length;
@@ -174,12 +176,25 @@ self.addEventListener('activate', (e) => {
     /* 激活时校验本版缓存完整性：条目数不足说明预缓存不完整（安装时部分失败），
        重新从服务器预缓存一遍，避免「已安装但缓存为空」的启动事故。 */
     const current = await resolveCache();
+    let stale = false;
     try {
-      const count = (await (await caches.open(current)).keys()).length;
-      if (count < ASSETS.length) await refreshAssets();
+      const cache = await caches.open(current);
+      const count = (await cache.keys()).length;
+      if (count < ASSETS.length) stale = true;
+      /* 用户点了「稍后」后冷启动：新 worker 是在没有页面配合的情况下接管的，
+         它安装时预缓存的文件被仍在接管的旧 worker 拦成了旧版本（见 pwa.applyUpdate 的说明），
+         没人会再发 REFRESH_ASSETS —— 这里自己核对缓存里的版本号，不对就刷一遍。 */
+      const own = ownVersion();
+      if (own) {
+        const cachedUtil = await cache.match('./js/util.js');
+        const text = cachedUtil ? await cachedUtil.text() : '';
+        const m = text.match(/App\.VERSION\s*=\s*'([^']*)'/);
+        if (!m || m[1] !== own) stale = true;
+      }
     } catch (err) {
-      await refreshAssets();
+      stale = true;
     }
+    if (stale) await refreshAssets();
 
     /* 全部就绪后再清理旧版本缓存：逐个删除并忽略失败，单个失败不影响激活。
        不能无限期挂着，否则旧版本资源会一直占着磁盘。 */
@@ -192,23 +207,31 @@ self.addEventListener('activate', (e) => {
   })());
 });
 
-/* 强制从服务器刷新全部预缓存资源，缓存键仍是原始 URL */
+/* 强制从服务器刷新全部预缓存资源，缓存键仍是原始 URL。
+   返回刷新失败的资源列表：页面据此决定能否安全重载（半新半旧的缓存会白屏）。 */
 async function refreshAssets() {
+  const failed = [];
   try {
     const cache = await caches.open(await resolveCache());
     await Promise.all(ASSETS.map(async (url) => {
       try {
         const freshUrl = url + (url.includes('?') ? '&' : '?') + '__fresh=' + Date.now();
         const response = await fetch(new Request(freshUrl, { cache: 'reload' }));
-        if (!response || !response.ok) return;
+        if (!response || !response.ok) {
+          failed.push(url);
+          return;
+        }
         await cache.put(new Request(url), response.clone());
       } catch (err) {
-        // 单个资源失败不影响其它资源
+        // 单个资源失败不影响其它资源，但要如实报告
+        failed.push(url);
       }
     }));
   } catch (err) {
-    // 刷新失败时保留旧内容，仍可正常使用
+    // 连缓存都打不开：整体视为失败
+    failed.push('*');
   }
+  return failed;
 }
 
 self.addEventListener('install', (e) => {
@@ -245,11 +268,11 @@ self.addEventListener('message', (e) => {
     return;
   }
   /* 页面要求刷新预缓存资源：新 SW 接管后，缓存里可能还是旧 SW 给的旧文件，
-     这里强制从服务器重抓一遍，完成后回执给页面，页面再重载。 */
+     这里强制从服务器重抓一遍，完成后连同失败列表回执给页面，页面据此决定是否重载。 */
   if (data.type === 'REFRESH_ASSETS') {
     const waitFor = e.waitUntil ? e : null;
-    const done = refreshAssets().then(async () => {
-      const reply = { type: 'ASSETS_REFRESHED', cache: await resolveCache() };
+    const done = refreshAssets().then(async (failed) => {
+      const reply = { type: 'ASSETS_REFRESHED', cache: await resolveCache(), failed: failed };
       if (e.source && e.source.postMessage) e.source.postMessage(reply);
       else self.clients.matchAll().then((clients) => {
         clients.forEach((client) => client.postMessage(reply));
