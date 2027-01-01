@@ -1,6 +1,8 @@
 /* svg-import.js — 导入 SVG：解析矢量文件并还原为本应用的可编辑元素
    目标：导出的 SVG 能被重新导入，且导入后仍是可编辑的原生对象
-   （笔迹 → ink、矩形/椭圆/多边形 → shape、文本 → text、位图 → image） */
+   （笔迹 → ink、矩形/椭圆/多边形 → shape、文本 → text、位图 → image）
+   transform 支持 translate(x [y]) 与 rotate(a [cx cy])（元素与 <g> 上均可，可嵌套累乘），
+   导出时带旋转的对象重新导入后角度保留；scale / matrix / skew 暂不支持，会被忽略 */
 (function (global) {
   'use strict';
 
@@ -163,6 +165,116 @@
     return pts;
   }
 
+  /* ---------- transform：只支持 translate / rotate（不含缩放） ---------- */
+
+  /* 矩阵按 SVG 顺序存：x' = a·x + c·y + e，y' = b·x + d·y + f */
+  var IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+
+  /* m · n：先应用 n 再应用 m（SVG 的 transform 列表从右往左生效，所以逐个左乘） */
+  function multiply(m, n) {
+    return {
+      a: m.a * n.a + m.c * n.b,
+      b: m.b * n.a + m.d * n.b,
+      c: m.a * n.c + m.c * n.d,
+      d: m.b * n.c + m.d * n.d,
+      e: m.a * n.e + m.c * n.f + m.e,
+      f: m.b * n.e + m.d * n.f + m.f
+    };
+  }
+
+  function translation(tx, ty) {
+    return { a: 1, b: 0, c: 0, d: 1, e: tx, f: ty };
+  }
+
+  function rotation(deg) {
+    var rad = deg * Math.PI / 180;
+    var cos = Math.cos(rad);
+    var sin = Math.sin(rad);
+    return { a: cos, b: sin, c: -sin, d: cos, e: 0, f: 0 };
+  }
+
+  function applyPoint(m, x, y) {
+    return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f };
+  }
+
+  /* 角度值：SVG 允许 rad / grad 后缀，无后缀为度 */
+  function parseAngle(raw) {
+    var v = parseFloat(raw);
+    if (!isFinite(v)) return 0;
+    if (/rad$/i.test(raw)) return v * 180 / Math.PI;
+    if (/grad$/i.test(raw)) return v * 0.9;
+    return v;
+  }
+
+  /* 解析 transform 属性：只认 translate(x [y]) 与 rotate(a [cx cy])，可以连续写多个。
+     scale / matrix / skewX / skewY 会被忽略：本应用的元素模型没有非等比缩放，
+     强行套用会把形状压扁成错的包围盒，不如按原尺寸放进画布。 */
+  function parseTransform(text) {
+    var m = IDENTITY;
+    if (!text) return m;
+    var re = /([a-zA-Z]+)\s*\(([^)]*)\)/g;
+    var match;
+    while ((match = re.exec(text)) !== null) {
+      var name = match[1].toLowerCase();
+      var rawParts = match[2].trim().split(/[\s,]+/);
+      var nums = rawParts.map(parseFloat);
+      var step = IDENTITY;
+      if (name === 'translate' && nums.length && isFinite(nums[0])) {
+        step = translation(nums[0], isFinite(nums[1]) ? nums[1] : 0);
+      } else if (name === 'rotate' && nums.length && isFinite(nums[0])) {
+        step = rotation(parseAngle(rawParts[0]));
+        /* rotate(a cx cy) 等价于 translate(cx,cy) rotate(a) translate(-cx,-cy) */
+        if (nums.length >= 3 && isFinite(nums[1]) && isFinite(nums[2])) {
+          step = multiply(multiply(translation(nums[1], nums[2]), step), translation(-nums[1], -nums[2]));
+        }
+      }
+      m = multiply(m, step);
+    }
+    return m;
+  }
+
+  /* 矩阵里的旋转角（度）。只由 translate / rotate 合成出来的是刚体变换，a = cosθ、b = sinθ */
+  function rotationOf(m) {
+    var deg = Math.atan2(m.b, m.a) * 180 / Math.PI;
+    if (deg > 180) deg -= 360;
+    if (deg <= -180) deg += 360;
+    deg = Math.round(deg * 100) / 100;
+    return deg === 0 ? 0 : deg;   // 去掉 -0
+  }
+
+  /* 把「局部坐标里的点列」放回用户坐标系，返回它在自己坐标系里的轴对齐盒子
+     {x, y, w, h, angle}（用户坐标，未扣除 viewBox 原点）。
+     做法：先把整体旋转撤销再取包围盒，盒心只需再乘旋转部分（平移在撤销时已抵消）。
+     本应用导出的矩形 / 三角形 / 菱形顶点在自身坐标系里是轴对齐的，因此能精确还原；
+     任意多边形仍按包围盒近似（与未旋转时一致）。 */
+  function placePoints(m, pts) {
+    var angle = rotationOf(m);
+    var undo = angle ? multiply(rotation(-angle), m) : m;
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    pts.forEach(function (p) {
+      var q = applyPoint(undo, p.x, p.y);
+      if (q.x < minX) minX = q.x;
+      if (q.x > maxX) maxX = q.x;
+      if (q.y < minY) minY = q.y;
+      if (q.y > maxY) maxY = q.y;
+    });
+    var w = maxX - minX;
+    var h = maxY - minY;
+    var cx = (minX + maxX) / 2;
+    var cy = (minY + maxY) / 2;
+    if (angle) {
+      var turned = { x: m.a * cx + m.c * cy, y: m.b * cx + m.d * cy };
+      cx = turned.x;
+      cy = turned.y;
+    }
+    return { x: cx - w / 2, y: cy - h / 2, w: w, h: h, angle: angle };
+  }
+
+  /* 局部坐标里的轴对齐盒子（矩形 / 椭圆 / 文本 / 图片）放进用户坐标系 */
+  function placeBox(m, x, y, w, h) {
+    return placePoints(m, [{ x: x, y: y }, { x: x + w, y: y }, { x: x + w, y: y + h }, { x: x, y: y + h }]);
+  }
+
   /* ---------- 颜色 ---------- */
 
   function parseColor(value) {
@@ -228,8 +340,8 @@
     /* 便签的正文紧随其矩形之后，需要合并回便签元素 */
     var pendingNote = null;
 
-    /* 递归遍历顶层节点，处理 g 分组（继承 fill / font-size 等属性） */
-    function walk(node, inherited) {
+    /* 递归遍历顶层节点，处理 g 分组（继承 fill / font-size 等属性，并累乘 transform） */
+    function walk(node, inherited, matrix) {
       var children = node.childNodes;
       for (var i = 0; i < children.length; i++) {
         var child = children[i];
@@ -271,17 +383,21 @@
           continue;
         }
 
-        var el = convertElement(child, tag, style);
+        /* 本节点的 transform 叠在父组之上 */
+        var own = child.getAttribute('transform');
+        var m = own ? multiply(matrix, parseTransform(own)) : matrix;
+
+        var el = convertElement(child, tag, style, m);
         if (el) {
           elements.push(el);
           if (el.type === 'note') pendingNote = el;
         }
 
-        if (tag === 'g') walk(child, style);
+        if (tag === 'g') walk(child, style, m);
       }
     }
 
-    function convertElement(node, tag, style) {
+    function convertElement(node, tag, style, m) {
       switch (tag) {
         case 'path': {
           var pts = pathToPoints(parsePathData(node.getAttribute('d')));
@@ -293,7 +409,8 @@
             color: stroke,
             width: sw,
             points: pts.map(function (p) {
-              return { x: p.x - originX, y: p.y - originY };
+              var q = applyPoint(m, p.x, p.y);
+              return { x: q.x - originX, y: q.y - originY };
             })
           });
         }
@@ -303,10 +420,11 @@
           var rw = parseNum(node.getAttribute('width'), 0);
           var rh = parseNum(node.getAttribute('height'), 0);
           if (rw <= 0 || rh <= 0) return null;
+          var rbox = placeBox(m, rx, ry, rw, rh);
           /* 带 data-sewo="note" 标记的是便签，需还原为便签元素 */
           if (node.getAttribute('data-sewo') === 'note') {
             return App.model.create('note', {
-              x: rx - originX, y: ry - originY, w: rw, h: rh,
+              x: rbox.x - originX, y: rbox.y - originY, w: rw, h: rh, angle: rbox.angle,
               text: '',
               bg: parseColor(style.fill) || '#F5D76E',
               color: '#1C1917',
@@ -315,7 +433,7 @@
           }
           return App.model.create('shape', {
             kind: 'rect',
-            x: rx - originX, y: ry - originY, w: rw, h: rh,
+            x: rbox.x - originX, y: rbox.y - originY, w: rw, h: rh, angle: rbox.angle,
             fill: parseColor(style.fill) || 'rgba(124,58,237,0.16)',
             stroke: parseColor(style.stroke) || '#7C3AED',
             strokeWidth: style.strokeWidth || 2
@@ -334,9 +452,10 @@
             ey = parseNum(node.getAttribute('ry'), 0);
           }
           if (ex <= 0 || ey <= 0) return null;
+          var ebox = placeBox(m, cx - ex, cy - ey, ex * 2, ey * 2);
           return App.model.create('shape', {
             kind: 'ellipse',
-            x: cx - ex - originX, y: cy - ey - originY, w: ex * 2, h: ey * 2,
+            x: ebox.x - originX, y: ebox.y - originY, w: ebox.w, h: ebox.h, angle: ebox.angle,
             fill: parseColor(style.fill) || 'rgba(8,145,178,0.18)',
             stroke: parseColor(style.stroke) || '#0891B2',
             strokeWidth: style.strokeWidth || 2
@@ -352,29 +471,24 @@
           if (pn.length < 6) return null;
           var ppts = [];
           for (var k = 0; k + 1 < pn.length; k += 2) {
-            ppts.push({ x: pn[k] - originX, y: pn[k + 1] - originY });
+            ppts.push({ x: pn[k], y: pn[k + 1] });
           }
-          var minX = Math.min.apply(null, ppts.map(function (p) { return p.x; }));
-          var minY = Math.min.apply(null, ppts.map(function (p) { return p.y; }));
-          var maxX = Math.max.apply(null, ppts.map(function (p) { return p.x; }));
-          var maxY = Math.max.apply(null, ppts.map(function (p) { return p.y; }));
+          var pbox = placePoints(m, ppts);
           var kind = ppts.length === 3 ? 'triangle' : (ppts.length === 4 ? 'diamond' : 'rect');
           return App.model.create('shape', {
             kind: kind,
-            x: minX, y: minY, w: maxX - minX, h: maxY - minY,
+            x: pbox.x - originX, y: pbox.y - originY, w: pbox.w, h: pbox.h, angle: pbox.angle,
             fill: parseColor(style.fill) || 'rgba(220,38,38,0.12)',
             stroke: parseColor(style.stroke) || '#DC2626',
             strokeWidth: style.strokeWidth || 2
           });
         }
         case 'line': {
-          var lx1 = parseNum(node.getAttribute('x1'), 0);
-          var ly1 = parseNum(node.getAttribute('y1'), 0);
-          var lx2 = parseNum(node.getAttribute('x2'), 0);
-          var ly2 = parseNum(node.getAttribute('y2'), 0);
+          var p1 = applyPoint(m, parseNum(node.getAttribute('x1'), 0), parseNum(node.getAttribute('y1'), 0));
+          var p2 = applyPoint(m, parseNum(node.getAttribute('x2'), 0), parseNum(node.getAttribute('y2'), 0));
           return App.model.create('shape', {
             kind: 'line',
-            x: lx1 - originX, y: ly1 - originY, w: lx2 - lx1, h: ly2 - ly1,
+            x: p1.x - originX, y: p1.y - originY, w: p2.x - p1.x, h: p2.y - p1.y,
             fill: 'none',
             stroke: parseColor(style.stroke) || '#8B5CF6',
             strokeWidth: style.strokeWidth || 2
@@ -383,16 +497,16 @@
         case 'text': {
           var content = (node.textContent || '').trim();
           if (!content) return null;
-          var tx = parseNum(node.getAttribute('x'), 0);
-          var ty = parseNum(node.getAttribute('y'), 0);
+          var anchor = applyPoint(m, parseNum(node.getAttribute('x'), 0), parseNum(node.getAttribute('y'), 0));
           var tfs = style.fontSize || 16;
           /* 估算文本框尺寸：本应用导出时文本为单行居中 */
           var approxW = Math.max(40, content.length * tfs * 0.62);
           return App.model.create('text', {
-            x: tx - approxW / 2 - originX,
-            y: ty - tfs * 1.45 / 2 - originY,
+            x: anchor.x - approxW / 2 - originX,
+            y: anchor.y - tfs * 1.45 / 2 - originY,
             w: approxW,
             h: tfs * 1.45,
+            angle: rotationOf(m),
             text: content,
             fontSize: tfs,
             color: parseColor(style.fill) || '#FFFFFF'
@@ -406,8 +520,9 @@
           var iw = parseNum(node.getAttribute('width'), 0);
           var ih = parseNum(node.getAttribute('height'), 0);
           if (iw <= 0 || ih <= 0) return null;
+          var ibox = placeBox(m, ix, iy, iw, ih);
           return App.model.create('image', {
-            x: ix - originX, y: iy - originY, w: iw, h: ih,
+            x: ibox.x - originX, y: ibox.y - originY, w: iw, h: ih, angle: ibox.angle,
             dataUrl: href,
             name: 'svg-image'
           });
@@ -417,7 +532,7 @@
       }
     }
 
-    walk(root, { fill: null, stroke: null, strokeWidth: 2, fontSize: 16, fontFamily: null });
+    walk(root, { fill: null, stroke: null, strokeWidth: 2, fontSize: 16, fontFamily: null }, IDENTITY);
 
     if (!elements.length) {
       return { ok: false, error: 'SVG 中没有可识别的图形元素', elements: [] };

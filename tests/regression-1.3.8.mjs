@@ -1160,6 +1160,98 @@ try {
     return `回落提示「${lost.label}」→ 重新授权后「${label}」`;
   });
 
+  // =====================================================================
+  // ⑤ SVG 导入 transform（translate / rotate(a cx cy)，元素与 <g> 均可）
+  // =====================================================================
+  await load();
+  const SVG = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">${body}</svg>`;
+  const parseSvg = (svg) => evaluate(`(() => { const r = App.svgImport.parse(${JSON.stringify(svg)}); if (!r.ok) throw new Error(r.error); return r.elements.map((e) => ({ type: e.type, kind: e.kind, x: e.x, y: e.y, w: e.w, h: e.h, angle: e.angle || 0, points: e.points || null })); })()`);
+  const near = (a, b, tol = 0.02) => Math.abs(a - b) <= tol;
+  const expectBox = (el, want, what) => {
+    assert(el && near(el.x, want.x) && near(el.y, want.y) && near(el.w, want.w) && near(el.h, want.h) && near(el.angle, want.angle || 0),
+      `${what}：期望 x${want.x} y${want.y} w${want.w} h${want.h} 角${want.angle || 0}，实际 ${el ? `x${el.x} y${el.y} w${el.w} h${el.h} 角${el.angle}` : '缺失'}`);
+  };
+
+  await check('SVG 导入：rotate(a cx cy) 的矩形角度保留、绕中心旋转后位置不变（应用自己导出的写法）', async () => {
+    const els = await parseSvg(SVG('<rect x="10" y="20" width="30" height="40" transform="rotate(30 25 40)"/>'));
+    expectBox(els[0], { x: 10, y: 20, w: 30, h: 40, angle: 30 }, '旋转矩形');
+    return `角度 ${els[0].angle}，位置 (${els[0].x}, ${els[0].y})`;
+  });
+
+  await check('SVG 导入：<g> 上的 translate 与 rotate 嵌套累乘（矩形 / 圆 / 椭圆）', async () => {
+    const els = await parseSvg(SVG('<g transform="translate(100 50) rotate(90)"><rect x="-10" y="-20" width="20" height="40"/><circle cx="0" cy="0" r="10"/></g>' +
+      '<g transform="translate(5)"><g transform="translate(10,20) rotate(45,0,0)"><ellipse cx="0" cy="0" rx="10" ry="5"/></g></g>'));
+    expectBox(els[0], { x: 90, y: 30, w: 20, h: 40, angle: 90 }, '组内矩形');
+    expectBox(els[1], { x: 90, y: 40, w: 20, h: 20, angle: 90 }, '组内圆');
+    expectBox(els[2], { x: 5, y: 15, w: 20, h: 10, angle: 45 }, '嵌套组椭圆（单参数 translate）');
+    return `矩形角 ${els[0].angle}，椭圆角 ${els[2].angle}`;
+  });
+
+  await check('SVG 导入：path 与 line 的端点随 transform 旋转', async () => {
+    const els = await parseSvg(SVG('<g transform="rotate(90 0 0)"><path d="M 0 0 L 10 0"/><line x1="0" y1="0" x2="10" y2="0"/></g><path d="M 1 1 L 3 1" transform="translate(100 200)"/>'));
+    const ink = els.find((e) => e.type === 'ink' && e.points.length === 2 && near(e.points[0].x, 0));
+    assert(ink && near(ink.points[0].x, 0) && near(ink.points[0].y, 0) && near(ink.points[1].x, 0) && near(ink.points[1].y, 10), `旋转后的笔迹端点应为 (0,0)→(0,10)，实际 ${JSON.stringify(ink && ink.points)}`);
+    const line = els.find((e) => e.type === 'shape' && e.kind === 'line');
+    expectBox(line, { x: 0, y: 0, w: 0, h: 10 }, '旋转后的直线');
+    const moved = els.find((e) => e.type === 'ink' && e.points[0].y > 100);
+    assert(moved && near(moved.points[0].x, 101) && near(moved.points[0].y, 201) && near(moved.points[1].x, 103) && near(moved.points[1].y, 201), `平移后的笔迹端点应为 (101,201)→(103,201)，实际 ${JSON.stringify(moved && moved.points)}`);
+    return `笔迹端点 (${ink.points[1].x}, ${ink.points[1].y})，直线终点 (${line.w}, ${line.h})`;
+  });
+
+  await check('SVG 导入：旋转 45° 的多边形按自身轴向还原尺寸，不被包围盒撑大', async () => {
+    const els = await parseSvg(SVG('<polygon points="0,0 20,0 20,10 0,10" transform="rotate(45 10 5)"/><polygon points="0,0 20,0 20,10 0,10" transform="translate(50 50)"/>'));
+    expectBox(els[0], { x: 0, y: 0, w: 20, h: 10, angle: 45 }, '旋转四边形');
+    expectBox(els[1], { x: 50, y: 50, w: 20, h: 10, angle: 0 }, '平移四边形');
+    return `旋转后仍为 ${els[0].w}×${els[0].h}`;
+  });
+
+  await check('SVG 导入：scale / matrix 暂不支持，按原尺寸放入且不报错', async () => {
+    const els = await parseSvg(SVG('<rect x="1" y="2" width="3" height="4" transform="scale(2)"/><rect x="10" y="10" width="5" height="5" transform="matrix(2 0 0 2 0 0) skewX(30)"/>'));
+    expectBox(els[0], { x: 1, y: 2, w: 3, h: 4, angle: 0 }, 'scale 矩形');
+    expectBox(els[1], { x: 10, y: 10, w: 5, h: 5, angle: 0 }, 'matrix 矩形');
+    return '2 个元素均按原尺寸导入';
+  });
+
+  await check('导出再导入：带旋转的矩形 / 椭圆 / 文本 / 笔迹，角度与位置保留', async () => {
+    await evaluate(CLEAN);
+    const origin = await evaluate(`(() => {
+      const page = App.currentPage();
+      const rect = App.model.create('shape', { kind: 'rect', x: 100, y: 200, w: 80, h: 120, angle: 30 });
+      const ell = App.model.create('shape', { kind: 'ellipse', x: 300, y: 50, w: 60, h: 40, angle: -45 });
+      const txt = App.model.create('text', { x: 400, y: 300, w: 120, h: 30, text: '旋转文本', fontSize: 20, angle: 90 });
+      const ink = App.model.create('ink', { points: [{ x: 10, y: 10 }, { x: 60, y: 10 }], angle: 90, color: '#000000' });   // 两点直线段：导出端不产生平滑鼓出，便于精确比对
+      page.elements.push(rect, ell, txt, ink);
+      window.__orig = { rect, ell, txt, ink };
+      const download = App.storage.downloadText;
+      App.storage.downloadText = (name, text) => { window.__svg = text; };
+      try { App.exporter.exportSVGForPage(page); } finally { App.storage.downloadText = download; }
+      const m = window.__svg.match(/viewBox="([^"]+)"/);
+      return m ? m[1].split(/\\s+/).map(Number) : [0, 0];
+    })()`);
+    const svg = await evaluate('window.__svg');
+    const centers = await evaluate(`(() => { const o = window.__orig; return { rect: App.model.center(o.rect), ell: App.model.center(o.ell), txt: App.model.center(o.txt), ink: App.model.center(o.ink), inkPoints: o.ink.points }; })()`);
+    const els = await parseSvg(svg);
+    const shift = (c) => ({ x: c.x - origin[0], y: c.y - origin[1] });
+    const pick = (pred, what) => { const e = els.find(pred); assert(e, `导入结果里找不到${what}：${JSON.stringify(els.map((x) => [x.type, x.kind, x.angle]))}`); return e; };
+    const r = pick((e) => e.type === 'shape' && e.kind === 'rect' && near(e.angle, 30), '旋转矩形');
+    const c = shift(centers.rect);
+    expectBox(r, { x: c.x - 40, y: c.y - 60, w: 80, h: 120, angle: 30 }, '往返矩形');
+    const el = pick((e) => e.type === 'shape' && e.kind === 'ellipse', '旋转椭圆');
+    const ec = shift(centers.ell);
+    expectBox(el, { x: ec.x - 30, y: ec.y - 20, w: 60, h: 40, angle: -45 }, '往返椭圆');
+    const t = pick((e) => e.type === 'text', '旋转文本');
+    assert(near(t.angle, 90, 0.01) && near(t.x + t.w / 2, shift(centers.txt).x) && near(t.y + t.h / 2, shift(centers.txt).y), `文本角度 / 中心应为 90 / ${JSON.stringify(shift(centers.txt))}，实际 ${t.angle} / (${t.x + t.w / 2}, ${t.y + t.h / 2})`);
+    const ink = pick((e) => e.type === 'ink', '旋转笔迹');
+    const ic = shift(centers.ink);
+    const xs = ink.points.map((p) => p.x), ys = ink.points.map((p) => p.y);
+    assert(near((Math.min(...xs) + Math.max(...xs)) / 2, ic.x) && near((Math.min(...ys) + Math.max(...ys)) / 2, ic.y), `笔迹中心应不变 ${JSON.stringify(ic)}，实际 (${(Math.min(...xs) + Math.max(...xs)) / 2}, ${(Math.min(...ys) + Math.max(...ys)) / 2})`);
+    /* 原点绕中心转 90°：(dx, dy) → (-dy, dx) */
+    const p0 = ink.points[0];
+    const d0 = { x: centers.inkPoints[0].x - centers.ink.x, y: centers.inkPoints[0].y - centers.ink.y };
+    assert(near(p0.x, ic.x - d0.y, 0.05) && near(p0.y, ic.y + d0.x, 0.05), `笔迹起点应旋转到 (${ic.x - d0.y}, ${ic.y + d0.x})，实际 (${p0.x}, ${p0.y})`);
+    return `矩形 ${r.angle}°、椭圆 ${el.angle}°、文本 ${t.angle}°、笔迹已按 90° 烘进点列`;
+  });
+
   results = {
     ok: checks.every((c) => c.ok) && pageErrors.length === 0,
     passed: checks.filter((c) => c.ok).length,
