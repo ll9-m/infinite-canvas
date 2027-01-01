@@ -462,7 +462,9 @@
       if (onReady) onReady(img);
     };
     img.onerror = function () {
-      delete imageCache[dataUrl];
+      /* 解码失败的条目保留下来（complete 且 naturalWidth 为 0 即失败）：若在这里删掉缓存，
+         下一帧又会重新 new Image() 再解码一次，坏图片会每帧重试、控制台持续报错。 */
+      render.request();
     };
     img.src = dataUrl;
     return img;
@@ -470,7 +472,8 @@
 
   render.drawImage = function (c, el) {
     var img = getImage(el.dataUrl);
-    if (!img) {
+    /* 没有数据或解码失败：画占位框 */
+    if (!img || (img.complete && !img.naturalWidth)) {
       /* 解码失败占位框 */
       c.save();
       c.strokeStyle = '#DC2626';

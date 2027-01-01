@@ -409,6 +409,375 @@ try {
     return r.status;
   });
 
+  // =====================================================================
+  // ② 属性面板与自由变换、选择与组合、吸附与分布、覆盖层
+  // =====================================================================
+
+  /* 世界坐标 → CDP 视口坐标 */
+  const at = async (x, y) => evaluate(`(() => { const r = document.getElementById('canvas').getBoundingClientRect(); const s = App.viewport.toScreen(${x}, ${y}); return { x: r.left + s.x, y: r.top + s.y }; })()`);
+  /* 在属性面板某个数字输入框里模拟用户输入并提交（change） */
+  const INSP_SET = (id, value) => evaluate(`(() => { const inp = document.getElementById('${id}'); if (!inp) return 'no-input'; inp.focus(); inp.value = ${JSON.stringify(String(value))}; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); inp.blur(); return 'ok'; })()`);
+
+  await check('属性面板 X 输入：对象被拖动后再输入，落到输入值而不是累加偏移', async () => {
+    await evaluate(CLEAN);
+    const id = await evaluate(`(() => { const a = App.model.create('shape', { x: 100, y: 100, w: 200, h: 120 }); App.addElement(a); App.interaction.select([a.id], false); const o = App.capturePositions([a.id]); App.translatePositions([a.id], 400, 0); App.commitMove([a.id], o); return a.id; })()`);
+    await sleep(250);
+    const shown = await evaluate('document.getElementById("insp-x").value');
+    await INSP_SET('insp-x', 520);
+    await sleep(120);
+    const x = await evaluate(`App.model.findInPage(App.currentPage(), ${JSON.stringify(id)}).x`);
+    assert(String(shown) === '500', `面板应显示拖动后的 X=500，实际 ${shown}`);
+    assert(x === 520, `输入 520 后 X 应为 520，实际 ${x}`);
+    return `面板 ${shown} → 输入 520 → 实际 ${x}`;
+  });
+
+  await check('属性面板真实键入后按 Enter：只应用一次、只产生 1 条撤销记录', async () => {
+    await evaluate(CLEAN);
+    const id = await evaluate(`(() => { const a = App.model.create('shape', { x: 100, y: 100, w: 200, h: 120 }); App.addElement(a); App.interaction.select([a.id], false); return a.id; })()`);
+    await sleep(250);
+    await evaluate(`(() => { const inp = document.getElementById('insp-x'); inp.focus(); inp.select(); return true; })()`);
+    await send('Input.insertText', { text: '160' });
+    await key('Enter', 'Enter', 13);
+    await sleep(200);
+    const x = await evaluate(`(() => { const e = App.model.findInPage(App.currentPage(), ${JSON.stringify(id)}); return e ? e.x : null; })()`);
+    const labels = await evaluate(`(() => { const out = []; while (App.history.canUndo() && out.length < 6) { out.push(App.history.undoLabel()); App.undo(); } return out; })()`);
+    const geo = labels.filter((l) => l === '修改位置尺寸').length;
+    assert(x === 160, `按 Enter 后 X 应为 160，实际 ${x}`);
+    assert(geo === 1, `应只有 1 条「修改位置尺寸」，实际 ${geo}`);
+    return 'X=160，1 条记录';
+  });
+
+  await check('负宽高直线：面板改 X 后仍是直线（不塌成 8×8）', async () => {
+    await evaluate(CLEAN);
+    const id = await evaluate(`(() => { const l = App.model.create('shape', { kind: 'line', x: 100, y: 100, w: -80, h: -60 }); App.addElement(l); App.interaction.select([l.id], false); return l.id; })()`);
+    await sleep(250);
+    await INSP_SET('insp-x', 150);
+    await sleep(120);
+    const r = await evaluate(`(() => { const l = App.model.findInPage(App.currentPage(), ${JSON.stringify(id)}); return { bx: App.model.geomBounds(l).x, w: l.w, h: l.h }; })()`);
+    assert(r.w === -80 && r.h === -60, `直线宽高应保持 -80/-60，实际 ${r.w}/${r.h}`);
+    assert(r.bx === 150, `直线包围盒左边界应为 150，实际 ${r.bx}`);
+    return `包围盒 X=${r.bx}，宽高 ${r.w}/${r.h}`;
+  });
+
+  await check('选中吸附连线在面板改 X：不写入 NaN', async () => {
+    await evaluate(CLEAN);
+    const id = await evaluate(`(() => {
+      App.createMindNodeAt(0, 0); const root = App.currentPage().elements.find((e) => e.type === 'mindNode');
+      App.createMindChild(root.id); App.overlay.closeEditor();
+      const conn = App.currentPage().elements.find((e) => e.type === 'connector');
+      App.interaction.select([conn.id], false);
+      return conn.id;
+    })()`);
+    await sleep(250);
+    await INSP_SET('insp-x', 50);
+    await sleep(120);
+    const after = await evaluate(`(() => { const c = App.model.findInPage(App.currentPage(), ${JSON.stringify(id)}); return { w: c.w, h: c.h, finite: ['w', 'h', 'x', 'y'].every((k) => c[k] === undefined || isFinite(c[k])) }; })()`);
+    assert(after.finite, `连线被写入了 NaN：w=${after.w} h=${after.h}`);
+    return '连线未被写入 NaN';
+  });
+
+  await check('撤销字号修改后属性面板的字号输入框同步', async () => {
+    await evaluate(CLEAN);
+    await evaluate(`(() => { const t = App.model.create('text', { x: 0, y: 0, w: 200, h: 40, text: 'x', fontSize: 16 }); window.__t = t; App.addElement(t); App.interaction.select([t.id], false); return true; })()`);
+    await sleep(250);
+    await INSP_SET('insp-fs', 30);
+    await sleep(120);
+    await evaluate('App.undo()');
+    await sleep(120);
+    const r = await evaluate('({ fontSize: window.__t.fontSize, shown: document.getElementById("insp-fs") && document.getElementById("insp-fs").value })');
+    assert(r.fontSize === 16 && String(r.shown) === '16', `元素字号 ${r.fontSize}，面板显示 ${r.shown}`);
+    return '撤销后面板显示 16';
+  });
+
+  await check('锚点编辑后的形状（path）可以移动、缩放，粘贴有偏移', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      const s = App.model.create('shape', { x: 0, y: 0, w: 200, h: 120 }); App.addElement(s);
+      App.editAnchors(s.id); App.exitAnchorEdit();
+      const kind = s.kind;
+      const b0 = App.model.geomBounds(s);
+      const o = App.capturePositions([s.id]);
+      App.translatePositions([s.id], 100, 50); App.commitMove([s.id], o);
+      const b1 = App.model.geomBounds(s);
+      const origin = { positions: App.capturePositions([s.id]), box: b1 };
+      App.applyResize([s.id], origin, { x: b1.x, y: b1.y, w: b1.w * 2, h: b1.h * 2 }); App.commitResize([s.id], origin);
+      const b2 = App.model.geomBounds(s);
+      App.interaction.select([s.id], false); App.copySelection(); App.pasteClipboard();
+      const copy = App.currentPage().elements.find((e) => e !== s);
+      const b3 = App.model.geomBounds(copy);
+      return { kind, b0, b1, b2, b3 };
+    })()`);
+    assert(r.kind === 'path', '前置条件：形状应已转为 path');
+    const near = (a, b) => Math.abs(a - b) < 0.01;
+    assert(near(r.b1.x - r.b0.x, 100) && near(r.b1.y - r.b0.y, 50), `移动后包围盒应偏移 (100,50)，实际 (${r.b1.x - r.b0.x},${r.b1.y - r.b0.y})`);
+    assert(near(r.b2.w, r.b1.w * 2) && near(r.b2.h, r.b1.h * 2), `缩放后尺寸应翻倍，实际 ${r.b2.w}×${r.b2.h}`);
+    assert(near(r.b3.x - r.b2.x, 16) && near(r.b3.y - r.b2.y, 16), `粘贴副本应偏移 16，实际 (${r.b3.x - r.b2.x},${r.b3.y - r.b2.y})`);
+    return 'path 可移动 / 缩放 / 带偏移粘贴';
+  });
+
+  await check('负宽高直线经缩放手柄（applyResize）不塌成 8×8', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      const l = App.model.create('shape', { kind: 'line', x: 100, y: 100, w: -80, h: -60 }); App.addElement(l);
+      const box = App.model.boundsOf(App.currentPage(), [l.id]);
+      const origin = { positions: App.capturePositions([l.id]), box: box };
+      App.applyResize([l.id], origin, { x: box.x - 10, y: box.y - 10, w: box.w * 2, h: box.h * 2 });
+      return { w: l.w, h: l.h, bounds: App.model.geomBounds(l) };
+    })()`);
+    assert(r.w === -160 && r.h === -120, `直线宽高应为 -160/-120，实际 ${r.w}/${r.h}`);
+    assert(r.bounds.w === 160 && r.bounds.h === 120, `包围盒应为 160×120，实际 ${r.bounds.w}×${r.bounds.h}`);
+    return `宽高 ${r.w}/${r.h}，包围盒 ${r.bounds.w}×${r.bounds.h}`;
+  });
+
+  await check('角点手柄等比缩放（README：角点等比、边缘单轴）', async () => {
+    const r = await evaluate(`(() => ({
+      se: App.interaction.computeResize('se', { x: 0, y: 0, w: 180, h: 120 }, 360, 120),
+      nw: App.interaction.computeResize('nw', { x: 100, y: 100, w: 180, h: 120 }, 10, 160),
+      e: App.interaction.computeResize('e', { x: 0, y: 0, w: 180, h: 120 }, 360, 500)
+    }))()`);
+    assert(Math.abs(r.se.w / r.se.h - 1.5) < 1e-6, `拖右下角应保持 3:2，实际 ${r.se.w}×${r.se.h}`);
+    assert(Math.abs(r.nw.w / r.nw.h - 1.5) < 1e-6 && r.nw.x + r.nw.w === 280 && r.nw.y + r.nw.h === 220, `拖左上角应保持比例且右下角不动，实际 ${JSON.stringify(r.nw)}`);
+    assert(r.e.w === 360 && r.e.h === 120, `边缘手柄应只改一轴，实际 ${r.e.w}×${r.e.h}`);
+    return `se ${r.se.w}×${r.se.h}，nw ${r.nw.w}×${r.nw.h}，e ${r.e.w}×${r.e.h}`;
+  });
+
+  await check('剪切思维导图父节点：连线一并移除、子节点变根，撤销完整还原到原层级', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      App.createMindNodeAt(0, 0); const page = App.currentPage(); const root = page.elements.find((e) => e.type === 'mindNode');
+      App.createMindChild(root.id); App.overlay.closeEditor();
+      const child = page.elements.find((e) => e.type === 'mindNode' && e.parentId === root.id);
+      const connIndex = page.elements.findIndex((e) => e.type === 'connector');
+      App.interaction.select([root.id], false); App.cutSelection();
+      const afterCut = { conns: page.elements.filter((e) => e.type === 'connector').length, childParent: child.parentId, childLevel: child.level };
+      App.undo();
+      const afterUndo = { conns: page.elements.filter((e) => e.type === 'connector').length, childParent: child.parentId, connIndex: page.elements.findIndex((e) => e.type === 'connector') };
+      return { connIndex, afterCut, afterUndo };
+    })()`);
+    assert(r.afterCut.conns === 0, `剪切后仍残留 ${r.afterCut.conns} 条连线`);
+    assert(r.afterCut.childParent === null && r.afterCut.childLevel === 0, '剪切父节点后子节点应变回根节点');
+    assert(r.afterUndo.conns === 1 && r.afterUndo.childParent, '撤销剪切应恢复连线与父子关系');
+    assert(r.afterUndo.connIndex === r.connIndex, `撤销后连线应回到原层级位置：${r.connIndex} → ${r.afterUndo.connIndex}`);
+    return '剪切级联、撤销还原到原层级';
+  });
+
+  await check('添加子节点 / 同级节点：各占 1 条撤销记录，撤销后节点与连线一起消失，选中的是节点', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      App.createMindNodeAt(0, 0); const page = App.currentPage(); const root = page.elements.find((e) => e.type === 'mindNode'); App.overlay.closeEditor();
+      App.history.clear();
+      App.createMindChild(root.id); App.overlay.closeEditor();
+      const selType = (App.model.findInPage(page, App.state.selection[0]) || {}).type;
+      const labels = []; while (App.history.canUndo() && labels.length < 5) { labels.push(App.history.undoLabel()); App.undo(); }
+      const afterUndo = { nodes: page.elements.filter((e) => e.type === 'mindNode').length, conns: page.elements.filter((e) => e.type === 'connector').length };
+      App.redo();
+      const afterRedo = { nodes: page.elements.filter((e) => e.type === 'mindNode').length, conns: page.elements.filter((e) => e.type === 'connector').length };
+      /* 同级节点（有父节点的子节点）：节点 + 连线一次加入，撤销一次应一起消失 */
+      const child = page.elements.find((e) => e.type === 'mindNode' && e.parentId === root.id);
+      const countBefore = page.elements.length;
+      App.createMindSibling(child.id); App.overlay.closeEditor();
+      const countAfter = page.elements.length;
+      App.undo();
+      const countUndone = page.elements.length;
+      return { selType, labels, afterUndo, afterRedo, countBefore, countAfter, countUndone };
+    })()`);
+    assert(r.labels.length === 1, `添加子节点应只占 1 条撤销记录，实际 ${r.labels.length}（${r.labels.join('、')}）`);
+    assert(r.selType === 'mindNode', `添加后应选中节点，实际选中 ${r.selType}`);
+    assert(r.afterUndo.nodes === 1 && r.afterUndo.conns === 0, '撤销后节点与连线应一起消失');
+    assert(r.afterRedo.nodes === 2 && r.afterRedo.conns === 1, '重做后节点与连线应一起恢复');
+    assert(r.countAfter === r.countBefore + 2 && r.countUndone === r.countBefore, `添加同级节点应一次撤销即一起移除：${r.countBefore} → ${r.countAfter} → ${r.countUndone}`);
+    return '子节点 / 同级节点各 1 条记录';
+  });
+
+  await check('思维导图：画布点击创建根节点落在点击位置；与现有根节点重叠时才顺延', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      App.createMindNodeAt(500, 500); App.overlay.closeEditor();
+      App.createMindNodeAt(200, 1500); App.overlay.closeEditor();
+      App.createMindNodeAt(520, 510); App.overlay.closeEditor();
+      const nodes = App.currentPage().elements.filter((e) => e.type === 'mindNode');
+      return { n1: [nodes[0].x, nodes[0].y], n2: [nodes[1].x, nodes[1].y], n3: [nodes[2].x, nodes[2].y] };
+    })()`);
+    assert(Math.abs(r.n2[0] - 115) < 2 && Math.abs(r.n2[1] - 1477) < 2, `第二个根节点应落在点击处 (115,1477)，实际 (${r.n2[0]},${r.n2[1]})`);
+    assert(Math.abs(r.n3[0] - r.n1[0]) < 2 && r.n3[1] >= r.n1[1] + 46, `与现有根节点重叠时应顺延到其下方，实际 (${r.n3[0]},${r.n3[1]})`);
+    return `点击处 (115,1477) ✓，重叠时顺延到 y=${r.n3[1]} ✓`;
+  });
+
+  await check('粘贴半吸附连线（只复制父节点 + 连线）：副本偏移且可移动', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      App.createMindNodeAt(0, 0); const page = App.currentPage(); const root = page.elements.find((e) => e.type === 'mindNode');
+      App.createMindChild(root.id); App.overlay.closeEditor();
+      const conn = page.elements.find((e) => e.type === 'connector');
+      const e0 = App.render.connectorEndpoints(conn, page);
+      App.interaction.select([root.id, conn.id], false); App.copySelection(); App.pasteClipboard();
+      const copy = page.elements.find((e) => e.type === 'connector' && e !== conn);
+      const e1 = App.render.connectorEndpoints(copy, page);
+      App.interaction.select([copy.id], false); App.translatePositions([copy.id], 100, 0);
+      const e2 = App.render.connectorEndpoints(copy, page);
+      return { attached: !!(copy.fromId || copy.toId), moved: e2.x1 - e1.x1, offX: e1.x1 - e0.x1, offY: e1.y1 - e0.y1 };
+    })()`);
+    assert(!r.attached, '只复制一端对象时副本应退化为自由连线');
+    assert(Math.abs(r.offX) > 1 || Math.abs(r.offY) > 1, '副本连线应从原位偏移');
+    assert(r.moved !== 0, '副本连线应可以移动');
+    return `退化为自由连线并偏移 (${Math.round(r.offX)},${Math.round(r.offY)})`;
+  });
+
+  await check('存在组合时 Ctrl+A 选中页面上全部对象；框选含组合与其它对象时全部选中', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      const els = [[0, 0], [150, 0], [300, 0]].map(([x, y]) => App.model.create('shape', { x, y, w: 100, h: 100 }));
+      els.forEach((e) => App.addElement(e));
+      App.interaction.select([els[0].id, els[1].id], false); App.interaction.group();
+      App.selectAll();
+      const afterSelectAll = App.state.selection.length;
+      App.interaction.select(els.map((e) => e.id), false);
+      const afterMarquee = App.state.selection.length;
+      return { afterSelectAll, afterMarquee };
+    })()`);
+    assert(r.afterSelectAll === 3, `Ctrl+A 应选中 3 个对象，实际 ${r.afterSelectAll}`);
+    assert(r.afterMarquee === 3, `框选应选中 3 个对象，实际 ${r.afterMarquee}`);
+    return '全选 / 框选均为 3';
+  });
+
+  await check('组合：点击组合外对象不再解散组合；成员被撤销后不留幽灵选中', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      const a = App.model.create('shape', { x: 0, y: 0, w: 100, h: 100 }), b = App.model.create('shape', { x: 150, y: 0, w: 100, h: 100 }), c = App.model.create('shape', { x: 300, y: 0, w: 100, h: 100 });
+      App.addElement(a); App.addElement(b); App.addElement(c);
+      App.interaction.select([a.id, b.id], false); App.interaction.group();
+      App.interaction.select([c.id], false);
+      const survived = App.interaction.isGrouped();
+      App.interaction.select([a.id], false);
+      const selectA = App.state.selection.length;
+      App.interaction.ungroup();
+      return { survived, selectA };
+    })()`);
+    assert(r.survived, '点击组合外对象后组合被解散了');
+    assert(r.selectA === 2, `点击组成员应选中整组，实际 ${r.selectA}`);
+    const g = await evaluate(`(() => {
+      const a = App.model.create('shape', { x: 0, y: 400, w: 100, h: 100 }), b = App.model.create('shape', { x: 150, y: 400, w: 100, h: 100 });
+      App.addElement(a); App.addElement(b);
+      App.interaction.select([a.id, b.id], false); App.interaction.group();
+      App.undo();                       // 撤销「添加 b」
+      App.onDocumentChanged();
+      App.interaction.select([a.id], false);
+      const sel = App.state.selection.slice();
+      return { ghost: sel.filter((id) => !App.model.findInPage(App.currentPage(), id)).length, grouped: App.interaction.isGrouped(), sel };
+    })()`);
+    assert(g.ghost === 0, `选中集里有 ${g.ghost} 个已不存在的对象`);
+    assert(g.grouped === false, '成员被撤销后组合应解散');
+    return '组合保留、无幽灵';
+  });
+
+  await check('吸附开启时拖动带连线的思维导图节点：跟随指针、不抖动', async () => {
+    await evaluate(CLEAN);
+    await evaluate(`(() => { App.createMindNodeAt(100, 100); const root = App.currentPage().elements.find((e) => e.type === 'mindNode'); App.createMindChild(root.id); App.overlay.closeEditor(); window.__rootId = root.id; window.__x0 = root.x; App.setTool('select'); App.interaction.clearSelection(); App.settings.set('snapOn', true); return true; })()`);
+    await sleep(150);
+    const p = await at(185, 123);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+    const raw = [3, 5, 7, 9, 11, 13];
+    const actual = [];
+    for (const d of raw) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x + d, y: p.y, button: 'left', buttons: 1 });
+      actual.push(await evaluate('App.currentPage().elements.find((e) => e.id === window.__rootId).x - window.__x0'));
+    }
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x + 13, y: p.y, button: 'left', clickCount: 1 });
+    await sleep(60);
+    const exact = actual.every((v, i) => Math.abs(v - raw[i]) < 0.51);
+    assert(exact, `拖动位移应与指针一致 ${JSON.stringify(raw)}，实际 ${JSON.stringify(actual)}`);
+    return `位移 ${JSON.stringify(actual)}`;
+  });
+
+  await check('网格对齐：三个矩形对齐到同一基准线、统一尺寸', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      const els = [[0, 0], [300, 0], [700, 40]].map(([x, y]) => App.model.create('shape', { x, y, w: 100, h: 80 }));
+      els.forEach((e) => App.addElement(e));
+      App.interaction.select(els.map((e) => e.id), false);
+      App.distributeSelection('grid');
+      return { xs: els.map((e) => e.x), ys: els.map((e) => e.y) };
+    })()`);
+    const aligned = r.xs.every((x) => x === r.xs[0]) && r.ys.every((y) => y === r.ys[0]);
+    assert(aligned, `网格对齐后应处于同一位置，实际 x=${JSON.stringify(r.xs)} y=${JSON.stringify(r.ys)}`);
+    return `统一到 (${r.xs[0]}, ${r.ys[0]})`;
+  });
+
+  await check('吸附参考线长度不混用另一轴坐标', async () => {
+    await evaluate(CLEAN);
+    const guides = await evaluate(`(() => { App.addElement(App.model.create('shape', { x: 2000, y: 100, w: 200, h: 150 })); return App.interaction.computeSnap({ x: 1998, y: 300, w: 200, h: 150 }, [], true).guides; })()`);
+    const g = guides.find((x) => x.axis === 'x');
+    assert(g, '前置条件：应产生 x 轴吸附');
+    assert(g.to <= 460 && g.from >= 100, `竖直参考线的 y 范围应在两对象的并集内，实际 ${g.from}–${g.to}`);
+    return `竖线 y ${g.from}–${g.to}`;
+  });
+
+  await check('文本编辑用 Enter 提交后焦点回到该对象', async () => {
+    await evaluate(CLEAN);
+    const id = await evaluate(`(() => { const t = App.model.create('text', { x: 0, y: 0, w: 200, h: 40, text: 'hi' }); App.addElement(t); App.render.request(); return t.id; })()`);
+    await sleep(200);
+    await evaluate(`(() => { document.querySelector('#overlay [data-id="${id}"]').focus(); return true; })()`);
+    await key('Enter', 'Enter', 13);
+    await sleep(120);
+    await send('Input.insertText', { text: 'x' });
+    await key('Enter', 'Enter', 13);
+    await sleep(150);
+    const r = await evaluate('({ tag: document.activeElement.tagName, id: document.activeElement.dataset ? document.activeElement.dataset.id : null })');
+    assert(r.id === id, `提交后焦点应回到该对象，实际 ${r.tag}#${r.id || ''}`);
+    return '焦点回到对象';
+  });
+
+  await check('多选后 Tab 聚焦其中一个对象不会把多选折叠成单选', async () => {
+    await evaluate(CLEAN);
+    await evaluate(`(() => { ['a', 'b', 'c'].forEach((k, i) => App.addElement(App.model.create('text', { x: i * 250, y: 0, w: 200, h: 40, text: k }))); App.interaction.select(App.currentPage().elements.map((e) => e.id), false); App.render.request(); return true; })()`);
+    await sleep(200);
+    const r = await evaluate(`(() => { document.querySelectorAll('#overlay [data-id]')[1].focus(); return App.state.selection.length; })()`);
+    assert(r === 3, `聚焦后应仍选中 3 个对象，实际 ${r}`);
+    return '仍为 3 个';
+  });
+
+  await check('旋转后的文本进入编辑时编辑框跟随旋转位置', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      const t = App.model.create('text', { x: 300, y: 100, w: 300, h: 40, text: 'rot' }); App.addElement(t); App.setRotation([t.id], 90);
+      App.editElement(t.id);
+      const ed = document.querySelector('#overlay textarea.ov-editor');
+      const tf = ed && ed.style.transform;
+      App.overlay.cancelEditor();
+      return tf || '';
+    })()`);
+    assert(/rotate\(90deg\)/.test(r), `编辑框应带 rotate(90deg)，实际 transform="${r}"`);
+    return r;
+  });
+
+  await check('覆盖层节点不会压在缩放条 / 小地图 / 属性面板之上', async () => {
+    await evaluate(CLEAN);
+    await evaluate('App.settings.set("inspectorAutoOpen", false)');
+    await evaluate('App.interaction.select([], false)');   // 触发一次选中变化，让已打开的属性面板收起
+    await sleep(500);                 // 等属性面板开合引起的缩放条平移过渡结束再量位置
+    const zoom = await evaluate(`(() => { const z = document.querySelector('.zoom-bar').getBoundingClientRect(); return { l: z.left, t: z.top, r: z.right, b: z.bottom }; })()`);
+    const center = await evaluate(`(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return App.viewport.toWorld(${(zoom.l + zoom.r) / 2} - r.left, ${zoom.t - 8} - r.top); })()`);
+    /* 先建旁边的节点，再建压在缩放条上的节点：后者在覆盖层里排第 2（z-index 11），修复前会盖住 z-index 为 10 的缩放条 */
+    await evaluate(`(() => { App.createMindNodeAt(${center.x - 300}, ${center.y}); App.overlay.closeEditor(); App.createMindNodeAt(${center.x}, ${center.y}); App.overlay.closeEditor(); return true; })()`);
+    await sleep(200);
+    const r = await evaluate(`(() => {
+      const btns = Array.from(document.querySelectorAll('#overlay .ov-mind-add'));
+      /* 面板开合会让缩放条平移，以「此刻」的缩放条位置为准 */
+      const zr = document.querySelector('.zoom-bar').getBoundingClientRect();
+      const z = { l: zr.left, t: zr.top, r: zr.right, b: zr.bottom };
+      const over = btns.find((b) => { const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; return x >= z.l && x <= z.r && y >= z.t && y <= z.b; });
+      if (!over) return { overlapped: false, n: btns.length, zoom: [Math.round(z.l), Math.round(z.t), Math.round(z.r), Math.round(z.b)], btns: btns.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; }), nodes: Array.from(document.querySelectorAll('#overlay .ov-item')).map((n) => { const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), n.className]; }) };
+      const r = over.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { overlapped: true, topIsButton: top === over || over.contains(top), top: top && (top.className || top.tagName), overlayZ: getComputedStyle(document.querySelector('.overlay')).zIndex, zoomZ: getComputedStyle(document.querySelector('.zoom-bar')).zIndex, stack: document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).slice(0, 7).map((e) => e.className || e.tagName) };
+    })()`);
+    await evaluate('App.settings.set("inspectorAutoOpen", true)');
+    assert(r.overlapped, `前置条件：应有一个「+」按钮落在缩放条区域内 ${JSON.stringify(r)}`);
+    assert(!r.topIsButton, `缩放条应盖住「+」按钮，实际顶层是 ${r.top}（overlay z=${r.overlayZ}，zoom-bar z=${r.zoomZ}，命中栈 ${JSON.stringify(r.stack)}）`);
+    return '面板盖住覆盖层节点';
+  });
+
   results = {
     ok: checks.every((c) => c.ok) && pageErrors.length === 0,
     passed: checks.filter((c) => c.ok).length,

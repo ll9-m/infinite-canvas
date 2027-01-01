@@ -34,12 +34,9 @@
     App.onDocumentChanged();
   };
 
-  App.deleteSelection = function () {
-    var page = App.currentPage();
-    if (!page) return;
-    var ids = App.state.selection.slice();
-    if (!ids.length) return;
-
+  /* 计算一次删除 /剪切的连带影响：连着被删对象的连线一并删除（否则会留下指向
+     不存在对象的悬空连线）；父节点被删的思维导图节点变回根节点。删除与剪切共用。 */
+  function collectRemoval(page, ids) {
     var removed = ids.map(function (id) {
       var index = App.model.indexOf(page, id);
       return { id: id, index: index, el: page.elements[index] };
@@ -47,8 +44,6 @@
       return r.index >= 0;
     });
     var removedIds = removed.map(function (r) { return r.id; });
-
-    /* 连着被删对象的连线一并删除，否则会留下指向不存在对象的悬空连线 */
     page.elements.forEach(function (e) {
       if (e.type !== 'connector') return;
       var attached = (e.fromId && removedIds.indexOf(e.fromId) >= 0) ||
@@ -58,28 +53,29 @@
         removedIds.push(e.id);
       }
     });
-
-    /* 父节点被删的思维导图节点变成根节点，避免 parentId 指向不存在的对象 */
     var orphans = page.elements.filter(function (e) {
       return e.type === 'mindNode' && e.parentId && removedIds.indexOf(e.parentId) >= 0;
     }).map(function (e) {
       return { el: e, parentId: e.parentId, level: e.level || 0 };
     });
+    return { removed: removed, orphans: orphans };
+  }
 
-    App.history.execute({
-      label: '删除对象',
+  /* 从页面移除 / 按原层级还原一组对象（撤销后叠放顺序不变） */
+  function removalCommands(page, set) {
+    return {
       apply: function () {
-        removed.forEach(function (r) {
+        set.removed.forEach(function (r) {
           var idx = page.elements.indexOf(r.el);
           if (idx >= 0) page.elements.splice(idx, 1);
         });
-        orphans.forEach(function (o) {
+        set.orphans.forEach(function (o) {
           o.el.parentId = null;
           o.el.level = 0;
         });
       },
       revert: function () {
-        removed
+        set.removed
           .slice()
           .sort(function (a, b) {
             return a.index - b.index;
@@ -87,16 +83,31 @@
           .forEach(function (r) {
             page.elements.splice(Math.min(r.index, page.elements.length), 0, r.el);
           });
-        orphans.forEach(function (o) {
+        set.orphans.forEach(function (o) {
           o.el.parentId = o.parentId;
           o.el.level = o.level;
         });
       }
+    };
+  }
+
+  App.deleteSelection = function () {
+    var page = App.currentPage();
+    if (!page) return;
+    var ids = App.state.selection.slice();
+    if (!ids.length) return;
+
+    var set = collectRemoval(page, ids);
+    var ops = removalCommands(page, set);
+    App.history.execute({
+      label: '删除对象',
+      apply: ops.apply,
+      revert: ops.revert
     });
 
     App.state.selection = [];
     App.onDocumentChanged();
-    App.toast('已删除 ' + removed.length + ' 个对象');
+    App.toast('已删除 ' + set.removed.length + ' 个对象');
   };
 
   /* 位置快照（用于拖拽/缩放撤销） */
@@ -379,16 +390,35 @@
         return;
       }
       if (e.type === 'connector') {
-        e.x1 = newBox.x + (o.x1 - originBox.x) * sx;
-        e.y1 = newBox.y + (o.y1 - originBox.y) * sy;
-        e.x2 = newBox.x + (o.x2 - originBox.x) * sx;
-        e.y2 = newBox.y + (o.y2 - originBox.y) * sy;
+        /* 吸附在对象上的连线位置由两端对象决定，这里只动自由连线 */
+        if (!e.fromId && !e.toId) {
+          e.x1 = newBox.x + (o.x1 - originBox.x) * sx;
+          e.y1 = newBox.y + (o.y1 - originBox.y) * sy;
+          e.x2 = newBox.x + (o.x2 - originBox.x) * sx;
+          e.y2 = newBox.y + (o.y2 - originBox.y) * sy;
+        }
+        return;
+      }
+      /* 锚点编辑过的形状按绝对坐标 points 绘制：缩放要映射每个锚点 */
+      if (e.type === 'shape' && e.kind === 'path' && o.pathPoints && e.points) {
+        e.points = o.pathPoints.map(function (p) {
+          return {
+            x: newBox.x + (p.x - originBox.x) * sx,
+            y: newBox.y + (p.y - originBox.y) * sy
+          };
+        });
+        App.syncPathBounds(e);
         return;
       }
       e.x = newBox.x + (o.x - originBox.x) * sx;
       e.y = newBox.y + (o.y - originBox.y) * sy;
-      e.w = Math.max(8, o.w * sx);
-      e.h = Math.max(8, o.h * sy);
+      /* 直线的 w/h 带符号表示方向（右上 → 左下为负），缩放时保留符号，
+         否则负值会被最小尺寸夹成 8，整条线塌成一个小点 */
+      var keepSign = e.type === 'shape' && e.kind === 'line';
+      var ow = typeof o.w === 'number' ? o.w : 0;
+      var oh = typeof o.h === 'number' ? o.h : 0;
+      e.w = Math.max(8, Math.abs(ow) * sx) * (keepSign && ow < 0 ? -1 : 1);
+      e.h = Math.max(8, Math.abs(oh) * sy) * (keepSign && oh < 0 ? -1 : 1);
     });
   };
 
@@ -474,6 +504,32 @@
     return { x: parent.x + parent.w + 60, y: last.y + last.h + 24 };
   }
 
+  /* 一次操作加入多个对象（如「节点 + 连线」）：只占一条撤销记录 */
+  function addAsOne(elements, selectId, label) {
+    var page = App.currentPage();
+    if (!page) return;
+    elements.forEach(function (el) {
+      if (el.angle === undefined || el.angle === null) el.angle = 0;
+    });
+    App.history.execute({
+      label: label || '添加对象',
+      apply: function () {
+        elements.forEach(function (el) {
+          page.elements.push(el);
+        });
+      },
+      revert: function () {
+        elements.forEach(function (el) {
+          var idx = page.elements.indexOf(el);
+          if (idx >= 0) page.elements.splice(idx, 1);
+        });
+      }
+    });
+    /* 添加完成后选中的是新节点（而不是随之而来的连线），属性面板才显示节点 */
+    if (selectId && App.shouldAutoSelect()) App.interaction.select([selectId], false, true);
+    App.onDocumentChanged();
+  }
+
   /* 在指定父节点下创建子节点 */
   App.createMindChild = function (parentId) {
     var page = App.currentPage();
@@ -491,8 +547,6 @@
       parentId: parent.id,
       level: (parent.level || 0) + 1
     });
-    App.addElement(node);
-
     var link = App.model.create('connector', {
       fromId: parent.id,
       toId: node.id,
@@ -500,7 +554,7 @@
       color: '#8B5CF6',
       strokeWidth: 2
     });
-    App.addElement(link);
+    addAsOne([node, link], node.id, '添加子节点');
     App.editElement(node.id);
     return node;
   };
@@ -529,7 +583,7 @@
         parentId: null,
         level: 0
       });
-      App.addElement(node);
+      addAsOne([node], node.id, '添加同级节点');
       App.editElement(node.id);
       return node;
     }
@@ -544,8 +598,6 @@
       parentId: parent.id,
       level: (parent.level || 0) + 1
     });
-    App.addElement(node);
-
     var link = App.model.create('connector', {
       fromId: parent.id,
       toId: node.id,
@@ -553,30 +605,35 @@
       color: '#8B5CF6',
       strokeWidth: 2
     });
-    App.addElement(link);
+    addAsOne([node, link], node.id, '添加同级节点');
     App.editElement(node.id);
     return node;
   };
 
-  /* 画布点击创建思维导图节点：
-     若点在已有节点上 → 建立父子关系（该节点成为父级）
-     若当前选中了节点 → 也建立父子关系
-     否则创建根节点 */
+  /* 画布点击创建思维导图根节点：
+     节点落在点击处；只有当点击处与现有根节点重叠时，才顺延到该根节点正下方。 */
   App.createMindNodeAt = function (wx, wy) {
     var page = App.currentPage();
-
-    /* 不再自动推断父子关系：
-       子节点 / 同级节点统一由节点上的「+」按钮添加，
-       在画布上点击只创建根节点。 */
+    var W = 170;
+    var H = 46;
+    var nx = wx - W / 2;
+    var ny = wy - H / 2;
     var roots = page.elements.filter(function (e) {
       return e.type === 'mindNode' && !e.parentId;
     });
-    var lastRoot = roots.length ? roots[roots.length - 1] : null;
+    var hitRoot = null;
+    roots.forEach(function (r) {
+      if (nx < r.x + r.w && nx + W > r.x && ny < r.y + r.h && ny + H > r.y) hitRoot = r;
+    });
+    if (hitRoot) {
+      nx = hitRoot.x;
+      ny = hitRoot.y + hitRoot.h + 24;
+    }
     var node = App.model.create('mindNode', {
-      x: wx - 85,
-      y: lastRoot ? lastRoot.y + lastRoot.h + 24 : wy - 23,
-      w: 170,
-      h: 46,
+      x: nx,
+      y: ny,
+      w: W,
+      h: H,
       text: '新节点',
       parentId: null,
       level: 0
@@ -690,7 +747,9 @@
     App.toast('已复制 ' + items.length + ' 个对象');
   };
 
-  /* 剪切：复制到剪贴板并删除原对象（可跨页） */
+  /* 剪切：复制到剪贴板并删除原对象（可跨页）。
+     与删除一样处理连带影响：连着被剪对象的连线一并移除、失去父节点的子节点变回根节点，
+     否则页面上会留下一条指向已移除对象的幽灵连线和悬空的 parentId。 */
   App.cutSelection = function () {
     var page = App.currentPage();
     if (!page) return;
@@ -707,29 +766,20 @@
     if (!items.length) return;
     clipboard = items;
 
-    var removedEls = ids.map(function (id) {
-      return App.model.findInPage(page, id);
-    }).filter(Boolean);
-
-    /* 删除选中对象（记录到历史，可撤销） */
+    var set = collectRemoval(page, ids);
+    var ops = removalCommands(page, set);
     App.history.execute({
       label: '剪切对象',
       apply: function () {
-        removedEls.forEach(function (e) {
-          var idx = page.elements.indexOf(e);
-          if (idx >= 0) page.elements.splice(idx, 1);
-        });
+        ops.apply();
         App.state.selection = [];
-        App.onDocumentChanged();
       },
       revert: function () {
-        removedEls.forEach(function (e) {
-          if (page.elements.indexOf(e) < 0) page.elements.push(e);
-        });
+        ops.revert();
         App.state.selection = ids.slice();
-        App.onDocumentChanged();
       }
     });
+    App.onDocumentChanged();
     App.toast('已剪切 ' + items.length + ' 个对象');
   };
 
@@ -764,8 +814,11 @@
       } else if (copy.type === 'connector') {
         copy.fromId = src.fromId ? (idMap[src.fromId] || null) : null;
         copy.toId = src.toId ? (idMap[src.toId] || null) : null;
-        /* 端点对象没被一起复制：退化成自由连线，用复制时记下的端点 */
-        if (!copy.fromId && !copy.toId) {
+        /* 两端对象没有一起复制到位（只复制了一端或都没复制）：退化成自由连线并偏移。
+           只有一端映射时若保留吸附，副本连线会留在原位与原件重叠，而且无法移动。 */
+        if (!copy.fromId || !copy.toId) {
+          copy.fromId = null;
+          copy.toId = null;
           copy.x1 += OFFSET;
           copy.y1 += OFFSET;
           copy.x2 += OFFSET;
@@ -774,6 +827,12 @@
       } else {
         copy.x = (copy.x || 0) + OFFSET;
         copy.y = (copy.y || 0) + OFFSET;
+        /* 锚点编辑过的形状按绝对坐标 points 绘制，偏移要落到每个锚点上 */
+        if (copy.type === 'shape' && copy.kind === 'path' && copy.points) {
+          copy.points = copy.points.map(function (p) {
+            return { x: p.x + OFFSET, y: p.y + OFFSET };
+          });
+        }
         if (copy.type === 'mindNode' && src.parentId) {
           copy.parentId = idMap[src.parentId] || null;
           if (!copy.parentId) copy.level = 0;   /* 父节点不在剪贴板里：成为根节点 */

@@ -529,6 +529,9 @@ html[data-toolbar="disc"] #app {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  /* 让覆盖层自成层叠上下文：节点行内 z-index（10 + 顺序）只在覆盖层内部排序，
+     不会跑到小地图 / 缩放条（10）和属性面板（20）之上 */
+  z-index: 0;
 }
 
 /* ===== 右侧属性面板（浮层，覆盖在画布之上，不改变画布尺寸） ===== */

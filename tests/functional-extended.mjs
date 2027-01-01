@@ -195,10 +195,13 @@ await check('思维导图：创建根节点与子节点并建立父子关系', a
     const before = page.elements.length;
     App.createMindChild(rootId);
     const child = page.elements.find((e) => e.type === 'mindNode' && e.parentId === rootId);
+    const afterAdd = page.elements.length;
     App.undo();
-    return { before, after: page.elements.length, hasChild: !!child, rootId };
+    return { before, afterAdd, after: page.elements.length, hasChild: !!child, rootId };
   })()`);
-  assert(r.after === r.before + 1, `添加子节点后应多 1 个元素，实际 ${r.after}`);
+  assert(r.afterAdd === r.before + 2, `添加子节点应同时加入节点与连线（+2），实际 ${r.afterAdd}`);
+  // 1.3.8：节点与连线作为一次操作入栈，撤销一次应一起移除（原先占 2 条记录、撤销一次只剩节点没有线）
+  assert(r.after === r.before, `撤销添加子节点后节点与连线应一起移除，实际 ${r.after}`);
   assert(r.hasChild, '子节点没有建立 parentId 关联');
   return `父节点 ${r.rootId ? r.rootId.slice(-5) : '?'} · 子节点已关联`;
 });

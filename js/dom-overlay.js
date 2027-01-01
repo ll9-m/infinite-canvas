@@ -26,12 +26,13 @@
     });
 
     /* 键盘焦点进入某个对象代理时，同步更新选中状态，
-       使 Tab 遍历与选择状态保持一致。 */
+       使 Tab 遍历与选择状态保持一致。
+       聚焦的对象已在选中集里（例如多选后按 Tab）则不动 —— 否则多选会被折叠成单选。 */
     root.addEventListener('focusin', function (e) {
       var id = e.target && e.target.dataset ? e.target.dataset.id : null;
       if (!id) return;
       var state = App.state;
-      if (state.selection.length === 1 && state.selection[0] === id) return;
+      if (state.selection.indexOf(id) >= 0) return;
       App.interaction.select([id], false);
     });
   };
@@ -275,7 +276,10 @@
     }
     var vp = App.viewport;
     var p = vp.toScreen(el.x, el.y);
-    editor.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)';
+    /* 与对象节点一样带旋转：否则编辑框会出现在旋转前的位置，与文字脱节 */
+    editor.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)' +
+      (el.angle ? ' rotate(' + el.angle + 'deg)' : '');
+    editor.style.transformOrigin = '50% 50%';
     editor.style.width = Math.max(80, el.w * vp.scale) + 'px';
     editor.style.height = Math.max(28, el.h * vp.scale) + 'px';
     editor.style.fontSize = (el.fontSize || 16) * vp.scale + 'px';
@@ -299,7 +303,9 @@
 
     var vp = App.viewport;
     var p = vp.toScreen(el.x, el.y);
-    editor.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)';
+    editor.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)' +
+      (el.angle ? ' rotate(' + el.angle + 'deg)' : '');
+    editor.style.transformOrigin = '50% 50%';
     editor.style.width = Math.max(80, el.w * vp.scale) + 'px';
     editor.style.height = Math.max(28, el.h * vp.scale) + 'px';
     editor.style.fontSize = (el.fontSize || 16) * vp.scale + 'px';
@@ -309,10 +315,10 @@
       /* 便签与文本统一：回车提交，Shift+回车换行 */
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        commit();
+        commit(true);
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        overlay.cancelEditor();
+        overlay.cancelEditor(true);
       }
     });
     editor.addEventListener('blur', function () {
@@ -368,7 +374,20 @@
     }
   }
 
-  function commit() {
+  /* 键盘提交 / 取消后把焦点交还给对象代理：编辑框被移除时焦点会落到 body，
+     键盘用户得从页面开头重新 Tab；当前若是文本类工具，再按 Enter 还会在视口中心新建对象。 */
+  function focusAfterEdit(id) {
+    var entry = nodes[id];
+    var target = entry && entry.el && entry.el.parentNode ? entry.el : App.el.canvas;
+    if (!target) return;
+    try {
+      target.focus({ preventScroll: true });
+    } catch (err) {
+      /* 忽略焦点恢复失败 */
+    }
+  }
+
+  function commit(restoreFocus) {
     if (closing || !editor || !editingId) return;
     var id = editingId;
     var value = editor.value;
@@ -376,10 +395,11 @@
     destroyEditor();
     /* 原始值随回调一起传出：销毁编辑框后 editingOriginal 会被重置 */
     if (onChange) onChange(id, value, original);
+    if (restoreFocus) focusAfterEdit(id);
   }
 
   /* 放弃编辑：实时预览已改写了元素内容，需回滚到原始内容。 */
-  overlay.cancelEditor = function () {
+  overlay.cancelEditor = function (restoreFocus) {
     if (closing) return;
     if (!editingId) {
       destroyEditor();
@@ -399,6 +419,7 @@
       }
       if (typeof App.onEditorPreview === 'function') App.onEditorPreview(id, original);
     }
+    if (restoreFocus) focusAfterEdit(id);
   };
 
   /* 关闭编辑框：存在未提交内容时先提交，避免切换页面等情况丢失输入 */

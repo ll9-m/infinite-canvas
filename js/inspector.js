@@ -203,9 +203,12 @@
       html += '</div></section>';
     }
 
-    /* 组合 */
+    /* 组合：只有当前选中集就是这个组合时才显示「取消组合」
+       （组合会一直保留到用户显式解散，选中别的对象时不应误显示） */
+    var grouped = App.interaction.isGroupSelected ? App.interaction.isGroupSelected() :
+      !!(App.interaction.isGrouped && App.interaction.isGrouped());
     html += '<section class="insp-section"><h3 class="insp-title">组合</h3><div class="insp-actions">';
-    if (App.interaction.isGrouped && App.interaction.isGrouped()) {
+    if (grouped) {
       html += '<button type="button" class="insp-btn" data-insp="ungroup">取消组合</button>';
     } else if (ids.length >= 2) {
       html += '<button type="button" class="insp-btn" data-insp="group">组合这 ' + ids.length + ' 个对象</button>';
@@ -219,7 +222,7 @@
 
     App.el.inspector.innerHTML = html;
 
-    bindInspectorEvents(ids, box, single);
+    bindInspectorEvents(ids, single);
   }
 
   /* 仅更新属性面板中的数值，不重建 DOM。
@@ -234,37 +237,42 @@
     if (!ids.length) return;
     var box = App.model.boundsOf(page, ids);
     if (!box) return;
+    var single = ids.length === 1 ? App.model.findInPage(page, ids[0]) : null;
 
-    var fields = [
-      ['insp-x', box.x],
-      ['insp-y', box.y],
-      ['insp-w', box.w],
-      ['insp-h', box.h]
-    ];
-    fields.forEach(function (f) {
-      var input = App.$(f[0]);
-      if (!input) return;
-      if (document.activeElement === input) return;   /* 正在编辑时不要覆盖 */
-      var next = String(Math.round(f[1]));
+    function refresh(id, value) {
+      var input = App.$(id);
+      if (!input || document.activeElement === input) return;   /* 正在编辑时不要覆盖 */
+      var next = String(value);
       if (input.value !== next) input.value = next;
-    });
+    }
 
-    var angleInput = App.$('insp-angle');
-    if (angleInput && document.activeElement !== angleInput) {
-      var oneEl = ids.length === 1 ? App.model.findInPage(page, ids[0]) : null;
-      var nextAngle = String(Math.round(oneEl ? (oneEl.angle || 0) : 0));
-      if (angleInput.value !== nextAngle) angleInput.value = nextAngle;
+    refresh('insp-x', Math.round(box.x));
+    refresh('insp-y', Math.round(box.y));
+    refresh('insp-w', Math.round(box.w));
+    refresh('insp-h', Math.round(box.h));
+    /* 撤销 / 重做也会走到这里：图层、旋转、字号、颜色要跟着文档一起刷新 */
+    if (single) {
+      refresh('insp-angle', Math.round(single.angle || 0));
+      refresh('insp-layer', Math.round(single.layer || 0));
+      if (single.type === 'text' || single.type === 'note' || single.type === 'mindNode') {
+        refresh('insp-fs', single.fontSize || 16);
+        var colorValue = single.type === 'note'
+          ? (single.color || '#1C1917')
+          : (single.color || App.render.resolveTextColor(single));
+        refresh('insp-color', colorValue);
+      }
+    } else {
+      refresh('insp-angle', 0);
     }
 
     var meta = App.el.inspector.querySelector('.insp-meta');
     if (meta) {
-      var single = ids.length === 1 ? App.model.findInPage(page, ids[0]) : null;
       var label = single ? App.overlay.describe(single) : ids.length + ' 个对象';
       if (meta.textContent !== label) meta.textContent = label;
     }
   }
 
-  function bindInspectorEvents(ids, box, single) {
+  function bindInspectorEvents(ids, single) {
     var xInput = App.$('insp-x');
     var yInput = App.$('insp-y');
     var wInput = App.$('insp-w');
@@ -279,37 +287,28 @@
       nw = Math.max(8, nw);
       nh = Math.max(8, nh);
 
+      /* 以「此刻」的真实包围盒为基准：面板渲染之后对象可能已被拖动、撤销或缩放，
+       再用渲染时的快照算偏移，位移会按原位置累加（拖到 500 后输入 520 会跑到 920） */
+      var box = App.model.boundsOf(page, ids);
+      if (!box) return;
+      /* W/H 没改（仍是面板显示的整数值）时只移动，避免四舍五入带来细微缩放 */
+      var resized = Math.abs(nw - Math.round(box.w)) > 0.5 || Math.abs(nh - Math.round(box.h)) > 0.5;
+      var target = { x: nx, y: ny, w: resized ? nw : box.w, h: resized ? nh : box.h };
+
       var origin = App.capturePositions(ids);
-      var target = { x: nx, y: ny, w: nw, h: nh };
-
-      /* 位置偏移 */
-      var dx = nx - box.x;
-      var dy = ny - box.y;
-      ids.forEach(function (id) {
-        var e = App.model.findInPage(page, id);
-        if (e) App.interaction.translateElement(e, dx, dy);
-      });
-
-      /* 尺寸缩放（仅对单选或同类型生效时按包围盒缩放） */
       if (box.w > 0 && box.h > 0) {
-        var sx = nw / box.w;
-        var sy = nh / box.h;
+        App.applyResize(ids, { positions: origin, box: box }, target);
+      } else {
         ids.forEach(function (id) {
           var e = App.model.findInPage(page, id);
-          var o = origin[id];
-          if (!e || !o) return;
-          if (e.type === 'ink') {
-            e.points = o.points.map(function (p) {
-              return { x: nx + (p.x - box.x) * sx, y: ny + (p.y - box.y) * sy };
-            });
-            return;
-          }
-          e.w = Math.max(8, o.w * sx);
-          e.h = Math.max(8, o.h * sy);
+          if (e) App.interaction.translateElement(e, nx - box.x, ny - box.y);
         });
       }
-
+      /* 吸附连线的端点由两端对象决定：先同步再比较，没实际变化就不占撤销步 */
+      App.syncConnectorEndpoints();
       var final = App.capturePositions(ids);
+      if (JSON.stringify(final) === JSON.stringify(origin)) return;
+
       App.history.execute({
         label: '修改位置尺寸',
         apply: function () {
@@ -322,17 +321,22 @@
       App.onDocumentChanged();
     }
 
-    [xInput, yInput, wInput, hInput].forEach(function (input) {
-      if (!input) return;
-      input.addEventListener('change', applyGeometry);
-      input.addEventListener('keydown', function (e) {
+    /* Enter 只负责移开焦点：输入框失焦时浏览器会补发 change，由 change 统一提交一次。
+       若在这里也应用一次，blur 触发的 change 会再应用一次（位移翻倍、多一条撤销记录）。 */
+    function commitOnEnter(input) {
+      return function (e) {
         e.stopPropagation();
         if (e.key === 'Enter') {
           e.preventDefault();
-          applyGeometry();
           input.blur();
         }
-      });
+      };
+    }
+
+    [xInput, yInput, wInput, hInput].forEach(function (input) {
+      if (!input) return;
+      input.addEventListener('change', applyGeometry);
+      input.addEventListener('keydown', commitOnEnter(input));
     });
 
     var angleInput = App.$('insp-angle');
@@ -343,14 +347,7 @@
         App.setRotation(ids, v);
       }
       angleInput.addEventListener('change', applyAngle);
-      angleInput.addEventListener('keydown', function (e) {
-        e.stopPropagation();
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          applyAngle();
-          angleInput.blur();
-        }
-      });
+      angleInput.addEventListener('keydown', commitOnEnter(angleInput));
     }
 
     var layerInput = App.$('insp-layer');
@@ -380,10 +377,7 @@
         if (App.syncInspector) App.syncInspector(true);
       }
       layerInput.addEventListener('change', applyLayer);
-      layerInput.addEventListener('keydown', function (e) {
-        e.stopPropagation();
-        if (e.key === 'Enter') { e.preventDefault(); applyLayer(); layerInput.blur(); }
-      });
+      layerInput.addEventListener('keydown', commitOnEnter(layerInput));
     }
 
     var fsInput = App.$('insp-fs');

@@ -96,6 +96,8 @@
     /* 撤销/重做可能使选中的对象失效，先清理无效选中，
        避免属性面板与几何计算拿到空引用。 */
     pruneSelection();
+    /* 组合成员被删除 / 撤销后同步清理，避免选中集里混入已不存在的对象 */
+    if (App.interaction.pruneGroup) App.interaction.pruneGroup();
     App.syncConnectorEndpoints();
     App.render.request();
     App.overlay.sync();
