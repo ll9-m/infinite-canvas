@@ -778,6 +778,217 @@ try {
     return '面板盖住覆盖层节点';
   });
 
+  // =====================================================================
+  // ③ 设置校验、对话框与快捷键、缩放与层级、拖拽失焦、小地图
+  // =====================================================================
+
+  await check('[P0] 导入 toolbarOrder:{} / favorites:"x" / toolbarOrder:[1] 被拒绝，且不写入存储', async () => {
+    const r = await evaluate(`(() => {
+      const out = {};
+      [['toolbarOrder', {}], ['favorites', 'x'], ['toolbarOrder', [1]], ['favorites', ['select', 2]]].forEach(([k, v], i) => {
+        let threw = null; let res = null;
+        try { res = App.settings.importFile(JSON.stringify({ settings: { [k]: v } })); } catch (e) { threw = e.message; }
+        out[i] = { threw, ok: res && res.ok, stored: App.settings.get(k) };
+      });
+      let renderThrew = null; try { App.renderToolbar(); } catch (e) { renderThrew = e.message; }
+      return { out, renderThrew, stored: JSON.parse(localStorage.getItem('infinite-canvas:settings') || '{}') };
+    })()`);
+    Object.keys(r.out).forEach((i) => {
+      assert(r.out[i].threw === null && r.out[i].ok === false, `第 ${i} 组非法值应被拒绝而非抛错：${JSON.stringify(r.out[i])}`);
+    });
+    const so = r.stored.toolbarOrder;
+    const sf = r.stored.favorites;
+    const stringArray = (list) => Array.isArray(list) && list.every((s) => typeof s === 'string');
+    assert(so === undefined || so === null || stringArray(so), `非法 toolbarOrder 不得落盘：${JSON.stringify(so)}`);
+    assert(sf === undefined || stringArray(sf), `非法 favorites 不得落盘：${JSON.stringify(sf)}`);
+    assert(r.renderThrew === null, '工具栏重建不应抛错');
+    return '4 组非法值全部被拒绝，存储干净';
+  });
+
+  await check('[P0] localStorage 里已被写坏的 toolbarOrder 不影响启动', async () => {
+    await evaluate(`(() => { const raw = JSON.parse(localStorage.getItem('infinite-canvas:settings') || '{}'); raw.toolbarOrder = {}; raw.favorites = 'bad'; localStorage.setItem('infinite-canvas:settings', JSON.stringify(raw)); return true; })()`);
+    await load();
+    const r = await evaluate('({ drafts: App.state.drafts.length, buttons: document.querySelectorAll("#tb-units [data-cmd]").length, order: App.settings.get("toolbarOrder"), fav: App.settings.get("favorites") })');
+    assert(r.buttons > 0 && r.drafts >= 1, `应用应完整启动：草稿 ${r.drafts}，工具栏按钮 ${r.buttons}`);
+    assert(r.order === null && Array.isArray(r.fav), `坏值应被忽略：toolbarOrder=${JSON.stringify(r.order)} favorites=${JSON.stringify(r.fav)}`);
+    return `启动正常，工具栏 ${r.buttons} 个按钮，坏值已忽略`;
+  });
+
+  await check('点「恢复默认设置」后设置面板控件同步为默认值', async () => {
+    const r = await evaluate(`(async () => {
+      App.settings.set('theme', 'light'); App.settings.set('zoomMin', 20); App.settings.set('zoomMax', 2000);
+      App.settings.open(); await new Promise((r) => setTimeout(r, 200));
+      const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === '恢复默认设置');
+      if (!btn) return { missing: true };
+      btn.click(); await new Promise((r) => setTimeout(r, 250));
+      const probe = () => {
+        const radios = Array.from(document.querySelectorAll('.modal-overlay input[type=radio]')).filter((i) => i.checked).map((i) => i.value);
+        const nums = Array.from(document.querySelectorAll('.modal-overlay input[type=number]')).map((i) => i.value);
+        return { radios, nums };
+      };
+      const after = probe();
+      const live = { theme: App.settings.get('theme'), zoomMin: App.settings.get('zoomMin'), zoomMax: App.settings.get('zoomMax') };
+      const panelOpen = !!document.querySelector('.modal-overlay') && !document.querySelector('.modal-overlay').hidden;
+      App.dialog.close();
+      App.applyZoomLimits();
+      return { missing: false, after, live, panelOpen };
+    })()`);
+    assert(!r.missing, '找不到「恢复默认设置」按钮');
+    assert(r.live.theme === 'dark' && r.live.zoomMin === 5 && r.live.zoomMax === 800, `运行态应为默认值：${JSON.stringify(r.live)}`);
+    assert(r.panelOpen, '恢复默认后面板应仍然打开');
+    assert(!r.after.radios.includes('light'), `面板主题仍选中浅色：${JSON.stringify(r.after.radios)}`);
+    assert(!r.after.nums.includes('20') && !r.after.nums.includes('2000'), `面板缩放范围仍是旧值：${JSON.stringify(r.after.nums)}`);
+    return `面板已同步：主题 ${r.after.radios.join('/')}，数值 ${r.after.nums.join(',')}`;
+  });
+
+  await check('导入含 storageMode 的设置备份 / 恢复默认设置：实际后端跟随偏好', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(async () => {
+      const wait = () => new Promise((r) => setTimeout(r, 500));   // 后端切换是异步的
+      const before = { mode: App.storage.mode, pref: App.settings.get('storageMode') || 'auto' };
+      const res = App.settings.importFile(JSON.stringify({ settings: { storageMode: 'local' } }));
+      await wait();
+      const afterImport = { mode: App.storage.mode, pref: App.settings.get('storageMode') };
+      App.settings.reset();
+      await wait();
+      const afterReset = { mode: App.storage.mode, pref: App.settings.get('storageMode') || 'auto' };
+      return { before, res, afterImport, afterReset };
+    })()`);
+    assert(r.afterImport.mode === 'local', `导入 storageMode=local 后实际后端应为 local，实际 ${r.afterImport.mode}`);
+    assert(r.afterReset.mode === r.before.mode, `恢复默认后应回到 ${r.before.mode}，实际 ${r.afterReset.mode}`);
+    return `导入→${r.afterImport.mode}，重置→${r.afterReset.mode}`;
+  });
+
+  await check('撤销步数上限：输入 5 / 5000 时存储值与生效值一致（钳到 10–1000）', async () => {
+    const r = await evaluate(`(() => {
+      App.settings.open();
+      const inp = document.querySelector('.modal-overlay input[aria-label="撤销步数上限"]');
+      if (!inp) return { missing: true };
+      const type = (v) => { inp.value = String(v); inp.dispatchEvent(new Event('change', { bubbles: true })); return { stored: App.settings.get('undoLimit'), shown: inp.value }; };
+      const lo = type(5); const hi = type(5000); const ok = type(120);
+      App.dialog.close();
+      App.settings.set('undoLimit', 200);
+      return { missing: false, lo, hi, ok, imported: (function () { App.settings.importFile(JSON.stringify({ settings: { undoLimit: 0 } })); const v = App.settings.get('undoLimit'); App.settings.set('undoLimit', 200); return v; })() };
+    })()`);
+    assert(!r.missing, '找不到撤销步数输入框');
+    assert(r.lo.stored === 10 && String(r.lo.shown) === '10', `输入 5 应钳为 10：${JSON.stringify(r.lo)}`);
+    assert(r.hi.stored === 1000 && String(r.hi.shown) === '1000', `输入 5000 应钳为 1000：${JSON.stringify(r.hi)}`);
+    assert(r.ok.stored === 120, `输入 120 应原样保存：${JSON.stringify(r.ok)}`);
+    assert(r.imported === 10, `导入 undoLimit=0 应钳为 10，实际 ${r.imported}`);
+    return '面板输入与导入均钳到 [10,1000]';
+  });
+
+  await check('设置面板内弹出确认框后点「取消」：设置面板仍然存在', async () => {
+    const r = await evaluate(`(async () => {
+      App.settings.open(); await new Promise((r) => setTimeout(r, 200));
+      const hadPanel = Array.from(document.querySelectorAll('button')).some((b) => b.textContent === '恢复默认设置');
+      const p = App.dialog.confirm({ title: '测试确认', message: 'x' });
+      await new Promise((r) => setTimeout(r, 100));
+      const confirmShown = Array.from(document.querySelectorAll('button')).some((b) => b.textContent === '恢复默认设置') === false;
+      const cancel = Array.from(document.querySelectorAll('.modal-action')).find((b) => b.textContent === '取消');
+      if (cancel) cancel.click();
+      const yes = await p; await new Promise((r) => setTimeout(r, 150));
+      const stillHasPanel = Array.from(document.querySelectorAll('button')).some((b) => b.textContent === '恢复默认设置');
+      const overlayShown = !document.querySelector('.modal-overlay').hidden;
+      App.dialog.close();
+      const closedAfter = document.querySelector('.modal-overlay').hidden;
+      return { hadPanel, confirmShown, yes, stillHasPanel, overlayShown, closedAfter };
+    })()`);
+    assert(r.hadPanel && r.confirmShown, '前置条件：设置面板打开且确认框覆盖其上');
+    assert(r.yes === false, '应返回取消');
+    assert(r.stillHasPanel && r.overlayShown, '取消后设置面板应恢复显示');
+    assert(r.closedAfter, '之后关闭应真正关掉遮罩');
+    return '确认框关闭后父面板恢复';
+  });
+
+  await check('设置面板打开时 Delete / Esc / 字母快捷键不作用于画布', async () => {
+    await evaluate(CLEAN);
+    await evaluate(`(() => { const a = App.model.create('shape', { x: 0, y: 0, w: 100, h: 100 }); App.addElement(a); App.interaction.select([a.id], false); App.setTool('pen'); App.settings.open(); return true; })()`);
+    await sleep(250);
+    const before = await evaluate('({ els: App.currentPage().elements.length, tool: App.state.activeTool, sel: App.state.selection.length })');
+    await key('Delete', 'Delete', 46);
+    const afterDelete = await evaluate('({ els: App.currentPage().elements.length, dialog: !document.querySelector(".modal-overlay").hidden })');
+    await key('p', 'KeyP', 80);
+    await key('+', 'Equal', 187);
+    await key('Escape', 'Escape', 27);
+    const afterEsc = await evaluate('({ tool: App.state.activeTool, sel: App.state.selection.length, dialog: !document.querySelector(".modal-overlay").hidden, scale: App.viewport.scale })');
+    await evaluate('App.setTool("select"); App.resetZoom()');
+    assert(afterDelete.els === before.els, `对话框打开时 Delete 删除了画布对象：${before.els} → ${afterDelete.els}`);
+    assert(afterDelete.dialog, 'Delete 不应关闭对话框');
+    assert(afterEsc.tool === before.tool && afterEsc.sel === before.sel, `Esc 穿透到画布：工具 ${before.tool}→${afterEsc.tool}，选中 ${before.sel}→${afterEsc.sel}`);
+    assert(afterEsc.scale === 1 && afterEsc.dialog === false, `对话框打开时缩放不应变化（${afterEsc.scale}），Esc 应关闭对话框`);
+    return '快捷键未穿透，Esc 仅关闭对话框';
+  });
+
+  await check('缩放范围设为 50%–60% 后，viewport.reset 落在范围内', async () => {
+    const r = await evaluate(`(() => {
+      App.settings.set('zoomMin', 50); App.settings.set('zoomMax', 60); App.applyZoomLimits();
+      App.viewport.reset(); const s1 = App.viewport.scale;
+      App.viewport.setScaleAt(1, 10, 10); const s2 = App.viewport.scale;
+      App.settings.set('zoomMin', 5); App.settings.set('zoomMax', 800); App.applyZoomLimits(); App.viewport.reset();
+      return { afterReset: s1, afterSetScale: s2 };
+    })()`);
+    assert(r.afterReset >= 0.5 && r.afterReset <= 0.6, `reset 后缩放应在 50%–60%，实际 ${r.afterReset}`);
+    return `reset → ${Math.round(r.afterReset * 100)}%`;
+  });
+
+  await check('已在最底层的对象点「下移一层」不产生空撤销步', async () => {
+    await evaluate(CLEAN);
+    const r = await evaluate(`(() => {
+      const a = App.model.create('shape', { x: 0, y: 0, w: 50, h: 50 }), b = App.model.create('shape', { x: 100, y: 0, w: 50, h: 50 });
+      App.addElement(a); App.addElement(b); App.interaction.select([a.id], false);
+      App.history.clear();
+      App.reorder('backward');
+      return { label: App.history.undoLabel(), canUndo: App.history.canUndo(), order: App.model.sortedElements(App.currentPage()).map((e) => e.id === a.id ? 'A' : 'B').join('') };
+    })()`);
+    assert(!r.canUndo, `不应产生撤销记录，实际「${r.label}」`);
+    return '顺序未变，不入栈';
+  });
+
+  await check('拖动对象中途窗口失焦：对象不再粘住指针，位移回滚', async () => {
+    await evaluate(CLEAN);
+    await evaluate(`(() => { const a = App.model.create('shape', { x: 100, y: 100, w: 200, h: 150 }); window.__a = a; App.addElement(a); App.setTool('select'); App.interaction.clearSelection(); return true; })()`);
+    await sleep(150);
+    const p = await at(200, 175);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x + 30, y: p.y + 30, button: 'left', buttons: 1 });
+    await sleep(60);
+    await evaluate(`window.dispatchEvent(new Event('blur')); true`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x + 260, y: p.y + 200 });   // 无按键移动
+    await sleep(80);
+    const r = await evaluate(`({ x: window.__a.x, y: window.__a.y, sel: App.state.selection.length })`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x + 260, y: p.y + 200, button: 'left', clickCount: 1 });
+    await sleep(60);
+    assert(r.x === 100 && r.y === 100, `失焦后对象不应跟着指针跑：(${r.x}, ${r.y})`);
+    return `失焦后位置回滚到 (${r.x}, ${r.y})`;
+  });
+
+  await check('小地图点击：视口中心落到点击处（内容与小地图长宽比不同）', async () => {
+    await evaluate(CLEAN);
+    await evaluate(`(() => { App.addElement(App.model.create('shape', { x: 0, y: 0, w: 4200, h: 700 })); App.toggleMinimap(true); App.minimap.refresh(); return true; })()`);
+    await sleep(200);
+    const m = await evaluate(`(() => {
+      const mc = document.getElementById('minimap-canvas'); const rect = mc.getBoundingClientRect();
+      const page = App.currentPage();
+      const content = App.model.boundsOf(page, page.elements.map((e) => e.id));
+      const view = App.viewport.visibleWorld();
+      const box = { x: Math.min(content.x, view.x), y: Math.min(content.y, view.y), w: Math.max(content.x + content.w, view.x + view.w) - Math.min(content.x, view.x), h: Math.max(content.y + content.h, view.y + view.h) - Math.min(content.y, view.y) };
+      const scale = Math.min(rect.width / box.w, rect.height / box.h);
+      const mx = (4100 - box.x) * scale + (rect.width - box.w * scale) / 2;
+      const my = (350 - box.y) * scale + (rect.height - box.h * scale) / 2;
+      return { x: rect.left + mx, y: rect.top + my };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: m.x, y: m.y });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: m.x, y: m.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: m.x, y: m.y, button: 'left', clickCount: 1 });
+    await sleep(120);
+    const c = await evaluate('(() => { const v = App.viewport; return { cx: v.offsetX + v.width / 2 / v.scale, cy: v.offsetY + v.height / 2 / v.scale }; })()');
+    await evaluate('App.toggleMinimap(false)');
+    assert(Math.abs(c.cx - 4100) < 5 && Math.abs(c.cy - 350) < 5, `视口中心应在 (4100,350)，实际 (${Math.round(c.cx)},${Math.round(c.cy)})`);
+    return `视口中心 (${Math.round(c.cx)},${Math.round(c.cy)})`;
+  });
+
   results = {
     ok: checks.every((c) => c.ok) && pageErrors.length === 0,
     passed: checks.filter((c) => c.ok).length,

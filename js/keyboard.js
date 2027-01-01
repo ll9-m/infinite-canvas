@@ -51,6 +51,10 @@
     var typing = isTypingTarget(e.target);
     var ctrl = e.ctrlKey || e.metaKey;
 
+    /* 模态对话框打开时，画布快捷键一律让位：对话框自己处理 Esc / Tab。
+       否则按 Delete 会删掉面板背后的对象、Esc 会重置工具与选中、字母会切工具。 */
+    if (App.dialog && App.dialog.isOpen && App.dialog.isOpen()) return;
+
     /* 空格：临时平移模式 */
     if (e.key === ' ' && !typing && !isActivatable(e.target)) {
       App.tools.setSpaceDown(true);

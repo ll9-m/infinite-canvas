@@ -34,6 +34,29 @@
 
   var values = null;
 
+  /* 设置值的合法性校验：读取与导入共用同一套规则。
+     toolbarOrder / favorites 必须是「字符串数组」或 null —— 默认值为 null 的键原先接受任意对象，
+     一个 {} 就会让工具栏重建抛 TypeError，而且值已经写进了 localStorage，之后每次启动都崩。 */
+  function isValidValue(key, v) {
+    var def = DEFAULTS[key];
+    var stringArray = function (list) {
+      return Array.isArray(list) && list.every(function (id) { return typeof id === 'string'; });
+    };
+    if (def === null) {
+      if (v === null) return true;
+      if (key === 'toolbarOrder' || key === 'favorites') return stringArray(v);
+      return typeof v === 'object';
+    }
+    if (Array.isArray(def)) return stringArray(v);
+    return typeof v === typeof def;
+  }
+
+  /* 撤销步数上限的合法区间（与 README 一致） */
+  function clampUndoLimit(v) {
+    if (typeof v !== 'number' || !isFinite(v)) return DEFAULTS.undoLimit;
+    return Math.max(10, Math.min(1000, Math.round(v)));
+  }
+
   function read() {
     if (values) return values;
     values = Object.assign({}, DEFAULTS);
@@ -43,8 +66,8 @@
       if (raw) {
         var parsed = JSON.parse(raw);
         Object.keys(DEFAULTS).forEach(function (k) {
-          if (Object.prototype.hasOwnProperty.call(parsed, k)) {
-            values[k] = parsed[k];
+          if (Object.prototype.hasOwnProperty.call(parsed, k) && isValidValue(k, parsed[k])) {
+            values[k] = k === 'undoLimit' ? clampUndoLimit(parsed[k]) : parsed[k];
           }
         });
       }
@@ -72,16 +95,30 @@
 
   settings.set = function (key, value) {
     read();
+    if (!isValidValue(key, value)) return;
+    if (key === 'undoLimit') value = clampUndoLimit(value);
     if (values[key] === value) return;
     values[key] = value;
     write();
     settings.apply(key, value);
   };
 
+  /* 存储后端偏好被整体改写（恢复默认 / 导入备份）后，让实际后端跟着切换：
+     switchMode 会把当前草稿库迁移过去；只改偏好不切后端，下次启动会直接读到另一个后端里的旧库。 */
+  function syncStorageMode(previous) {
+    var next = values.storageMode || 'auto';
+    if (next === previous || !App.storage || !App.storage.switchMode) return;
+    App.storage.switchMode(next).then(function () {
+      App.toast('存储后端已切换为' + App.storage.backendLabel());
+    });
+  }
+
   settings.reset = function () {
+    var previousMode = read().storageMode || 'auto';
     values = Object.assign({}, DEFAULTS);
     write();
     settings.applyAll();
+    syncStorageMode(previousMode);
   };
 
   /* ---------- 应用到界面 ---------- */
@@ -464,6 +501,9 @@
       function commit() {
         var v = parseInt(input.value, 10);
         if (!isFinite(v)) return;
+        /* 钳到 10–1000 并回写输入框：原先显示 5 实际按 200 生效，面板与行为对不上 */
+        v = clampUndoLimit(v);
+        input.value = String(v);
         settings.set('undoLimit', v);
         if (App.history) App.history.setLimit(v);
         setItemValue('edit', editLabel());
@@ -604,6 +644,12 @@
     if (App.renderToolbar) App.renderToolbar();
     if (App.radialToolbar) App.radialToolbar.rebuild();
     if (App.setTool) App.setTool(App.state.activeTool);
+    /* 面板控件是打开时按旧值生成的：关掉重开才会显示默认值（与导入备份后的处理一致），
+       否则面板仍选中「浅色」、缩放范围仍是旧数字，用户照着过期的显示去改反而写回旧值 */
+    if (App.dialog && App.dialog.isOpen()) {
+      App.dialog.close();
+      settings.open();
+    }
     App.toast('已恢复默认设置');
   }
 
@@ -651,26 +697,30 @@
     }
 
     read();
+    var previousMode = values.storageMode || 'auto';
     var applied = 0;
+    var rejected = [];
     Object.keys(DEFAULTS).forEach(function (k) {
       if (!Object.prototype.hasOwnProperty.call(src, k)) return;
-      var def = DEFAULTS[k];
       var v = src[k];
-      var typeOk;
-      if (def === null) typeOk = v === null || typeof v === 'object';
-      else if (Array.isArray(def)) typeOk = Array.isArray(v);
-      else typeOk = typeof v === typeof def;
-      if (!typeOk) return;
-      values[k] = v;
+      /* 非法值直接丢弃：绝不把坏值写进存储 —— 之前 toolbarOrder:{} 就是先落盘再崩 */
+      if (!isValidValue(k, v)) {
+        rejected.push(k);
+        return;
+      }
+      values[k] = k === 'undoLimit' ? clampUndoLimit(v) : v;
       applied += 1;
     });
-    if (!applied) return { ok: false, error: '没有可识别的设置项' };
+    if (!applied) {
+      return { ok: false, error: rejected.length ? '设置值格式不正确：' + rejected.join('、') : '没有可识别的设置项' };
+    }
 
     write();
     settings.refreshRuntime();
     if (App.renderToolbar) App.renderToolbar();
     if (App.radialToolbar) App.radialToolbar.rebuild();
-    return { ok: true, applied: applied };
+    syncStorageMode(previousMode);
+    return { ok: true, applied: applied, rejected: rejected };
   };
 
   function buildBackup() {

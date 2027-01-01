@@ -38,6 +38,11 @@
     canvas.addEventListener('contextmenu', function (e) {
       e.preventDefault();
     });
+    /* 窗口失焦（切窗、系统弹窗）时鼠标松开事件会丢：若不取消，回到页面后对象会一直
+       粘着指针走，松开时还提交一条错误的位移。按 pointercancel 的方式回滚。 */
+    global.addEventListener('blur', function () {
+      if (mode !== 'idle') tools.onPointerCancel({ pointerId: pointerId });
+    });
   };
 
   /* 双击文本 / 便签 / 思维导图节点进入编辑 */
@@ -356,6 +361,12 @@
       return;
     }
     if (e.pointerId !== pointerId) return;
+
+    /* 鼠标拖拽过程中已没有任何按键：说明松开事件丢了（窗口外释放等），取消本次手势 */
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      tools.onPointerCancel(e);
+      return;
+    }
 
     var sp = eventPos(e);
     var wp = worldPos(e);

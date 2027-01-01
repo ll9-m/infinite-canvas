@@ -12,6 +12,7 @@
   var footEl = null;
   var lastFocus = null;
   var closeHandler = null;
+  var frames = [];   /* 嵌套打开时压栈的父对话框（正文 / 底栏 / 回调），关闭上层后恢复 */
 
   function build() {
     if (overlay) return;
@@ -95,10 +96,31 @@
    *   actions    {Array}   [{label, primary, danger, onClick(close)}]
    *   onClose    {Function} 关闭回调
    *   width      {string}  面板宽度
+   *
+   * 已有对话框打开时（如设置面板里弹确认框）：当前内容压栈，关闭新对话框后原样恢复。
+   * 否则父面板会被覆盖，「取消」之后设置面板也跟着消失。
    */
   dialog.open = function (opts) {
     build();
     var options = opts || {};
+    if (!overlay.hidden) {
+      frames.push({
+        title: titleEl.textContent,
+        width: panel.style.width,
+        body: bodyEl,
+        foot: footEl,
+        lastFocus: lastFocus,
+        onClose: closeHandler
+      });
+      panel.removeChild(bodyEl);
+      panel.removeChild(footEl);
+      bodyEl = document.createElement('div');
+      bodyEl.className = 'modal-body';
+      footEl = document.createElement('footer');
+      footEl.className = 'modal-foot';
+      panel.appendChild(bodyEl);
+      panel.appendChild(footEl);
+    }
     lastFocus = document.activeElement;
     closeHandler = options.onClose || null;
 
@@ -144,12 +166,38 @@
 
   dialog.close = function () {
     if (!overlay || overlay.hidden) return;
+    var cb = closeHandler;
+    closeHandler = null;
+
+    /* 关闭的是叠在上层的对话框：恢复父对话框的内容与回调，遮罩保持显示 */
+    if (frames.length) {
+      var frame = frames.pop();
+      panel.removeChild(bodyEl);
+      panel.removeChild(footEl);
+      bodyEl = frame.body;
+      footEl = frame.foot;
+      panel.appendChild(bodyEl);
+      panel.appendChild(footEl);
+      titleEl.textContent = frame.title;
+      panel.style.width = frame.width;
+      lastFocus = frame.lastFocus;
+      closeHandler = frame.onClose;
+      if (cb) cb();
+      var target = panel.querySelector('button, input, select, textarea');
+      if (target) {
+        try {
+          target.focus({ preventScroll: true });
+        } catch (err) {
+          target.focus();
+        }
+      }
+      return;
+    }
+
     overlay.hidden = true;
     document.body.classList.remove('has-modal');
     bodyEl.innerHTML = '';
     footEl.innerHTML = '';
-    var cb = closeHandler;
-    closeHandler = null;
     if (lastFocus && lastFocus.focus) {
       try {
         lastFocus.focus({ preventScroll: true });

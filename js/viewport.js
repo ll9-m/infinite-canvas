@@ -78,8 +78,11 @@
     viewport.offsetY += dyWorld;
   };
 
+  /* 复位到 100%、原点：缩放范围可在设置里自定义且可能不含 100%，按 limits() 钳制，
+     否则新建草稿 / 空页适配后会停在一个下一次滚轮就会跳走的越界值上 */
   viewport.reset = function () {
-    viewport.scale = 1;
+    var lim = viewport.limits();
+    viewport.scale = Math.min(lim.max, Math.max(lim.min, 1));
     viewport.offsetX = 0;
     viewport.offsetY = 0;
   };

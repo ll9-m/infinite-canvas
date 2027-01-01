@@ -23,8 +23,11 @@
   var overlay = null;
   function ready() {
     try {
-      return !!(window.App && window.App.el && window.App.el.pageStrip &&
-        window.App.el.pageStrip.children.length > 0);
+      /* 草稿库在存储后端就绪后才会恢复：它非空才代表启动流程真正走完。
+         只看页面列表不够 —— 启动中途抛错时列表仍可能残留占位节点。 */
+      return !!(window.App && App.el && App.el.pageStrip &&
+        App.el.pageStrip.children.length > 0 &&
+        App.state && App.state.drafts && App.state.drafts.length > 0);
     } catch (err) { return false; }
   }
   function show() {

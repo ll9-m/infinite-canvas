@@ -10,6 +10,8 @@
   var dragging = false;
   var mapBounds = null;  /* {x,y,w,h} 内容包围盒（世界坐标） */
   var mapScale = 1;
+  var mapOffsetX = 0;    /* 内容在短边方向的居中留白（像素） */
+  var mapOffsetY = 0;
 
   minimap.init = function (canvasEl) {
     canvas = canvasEl;
@@ -40,8 +42,11 @@
     var rect = canvas.getBoundingClientRect();
     var mx = e.clientX - rect.left;
     var my = e.clientY - rect.top;
-    var wx = mapBounds.x + (mx / rect.width) * mapBounds.w;
-    var wy = mapBounds.y + (my / rect.height) * mapBounds.h;
+    /* 与 draw 的映射保持一致：内容按 mapScale 等比缩放并在短边方向居中，
+       点击坐标要先扣掉居中留白再除以比例。原先按整幅线性映射，内容与小地图
+       长宽比不同时点击会偏到别处。 */
+    var wx = mapBounds.x + (mx - mapOffsetX) / mapScale;
+    var wy = mapBounds.y + (my - mapOffsetY) / mapScale;
     var vp = App.viewport;
     vp.offsetX = wx - vp.width / 2 / vp.scale;
     vp.offsetY = wy - vp.height / 2 / vp.scale;
@@ -85,13 +90,12 @@
 
     mapBounds = box;
     mapScale = Math.min(rect.width / box.w, rect.height / box.h);
+    mapOffsetX = (rect.width - box.w * mapScale) / 2;
+    mapOffsetY = (rect.height - box.h * mapScale) / 2;
 
     /* 内容缩略 */
     ctx.save();
-    ctx.translate(
-      (rect.width - box.w * mapScale) / 2 - box.x * mapScale,
-      (rect.height - box.h * mapScale) / 2 - box.y * mapScale
-    );
+    ctx.translate(mapOffsetX - box.x * mapScale, mapOffsetY - box.y * mapScale);
     ctx.scale(mapScale, mapScale);
     ctx.globalAlpha = 0.85;
     App.render.drawPageTo(ctx, page, { scale: 1, offsetX: 0, offsetY: 0 });

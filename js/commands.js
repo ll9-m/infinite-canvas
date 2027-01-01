@@ -197,8 +197,9 @@
   /* 按 id 取出命令（忽略未知 id，不做补齐） */
   commands.pick = function (ids) {
     var out = [];
-    (ids || []).forEach(function (id) {
-      var c = BY_ID[id];
+    (Array.isArray(ids) ? ids : []).forEach(function (id) {
+      if (typeof id !== 'string') return;
+      var c = Object.prototype.hasOwnProperty.call(BY_ID, id) ? BY_ID[id] : null;
       if (c) out.push(c);
     });
     return out;
@@ -208,8 +209,10 @@
   commands.resolve = function (order) {
     var seen = {};
     var out = [];
-    (order || []).forEach(function (id) {
-      var c = BY_ID[id];
+    /* 非数组（如被写坏的设置值）一律按默认顺序处理，不能让工具栏重建抛错 */
+    (Array.isArray(order) ? order : []).forEach(function (id) {
+      if (typeof id !== 'string') return;
+      var c = Object.prototype.hasOwnProperty.call(BY_ID, id) ? BY_ID[id] : null;
       if (!c || seen[id]) return;
       seen[id] = true;
       out.push(c);
