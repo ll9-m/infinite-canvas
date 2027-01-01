@@ -1165,7 +1165,7 @@ try {
   // =====================================================================
   await load();
   const SVG = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">${body}</svg>`;
-  const parseSvg = (svg) => evaluate(`(() => { const r = App.svgImport.parse(${JSON.stringify(svg)}); if (!r.ok) throw new Error(r.error); return r.elements.map((e) => ({ type: e.type, kind: e.kind, x: e.x, y: e.y, w: e.w, h: e.h, angle: e.angle || 0, points: e.points || null })); })()`);
+  const parseSvg = (svg) => evaluate(`(() => { const r = App.svgImport.parse(${JSON.stringify(svg)}); if (!r.ok) throw new Error(r.error); return r.elements.map((e) => ({ type: e.type, kind: e.kind, x: e.x, y: e.y, w: e.w, h: e.h, angle: e.angle || 0, points: e.points || null, text: e.text || null })); })()`);
   const near = (a, b, tol = 0.02) => Math.abs(a - b) <= tol;
   const expectBox = (el, want, what) => {
     assert(el && near(el.x, want.x) && near(el.y, want.y) && near(el.w, want.w) && near(el.h, want.h) && near(el.angle, want.angle || 0),
@@ -1250,6 +1250,45 @@ try {
     const d0 = { x: centers.inkPoints[0].x - centers.ink.x, y: centers.inkPoints[0].y - centers.ink.y };
     assert(near(p0.x, ic.x - d0.y, 0.05) && near(p0.y, ic.y + d0.x, 0.05), `笔迹起点应旋转到 (${ic.x - d0.y}, ${ic.y + d0.x})，实际 (${p0.x}, ${p0.y})`);
     return `矩形 ${r.angle}°、椭圆 ${el.angle}°、文本 ${t.angle}°、笔迹已按 90° 烘进点列`;
+  });
+
+  await check('导出再导入：旋转的直线 / 便签 / 思维导图节点同样保留旋转（原先导出时漏写 transform）', async () => {
+    await evaluate(CLEAN);
+    const origin = await evaluate(`(() => {
+      const page = App.currentPage();
+      const line = App.model.create('shape', { kind: 'line', x: 100, y: 100, w: 80, h: 0, angle: 90 });
+      const note = App.model.create('note', { x: 300, y: 50, w: 160, h: 120, text: '便签', angle: 30 });
+      const node = App.model.create('mindNode', { x: 400, y: 300, w: 170, h: 46, text: '节点', angle: 45 });
+      page.elements.push(line, note, node);
+      window.__orig2 = { line, note, node };
+      const download = App.storage.downloadText;
+      App.storage.downloadText = (name, text) => { window.__svg = text; };
+      try { App.exporter.exportSVGForPage(page); } finally { App.storage.downloadText = download; }
+      const m = window.__svg.match(/viewBox="([^"]+)"/);
+      return m ? m[1].split(/\\s+/).map(Number) : [0, 0];
+    })()`);
+    const svg = await evaluate('window.__svg');
+    const centers = await evaluate(`(() => { const o = window.__orig2; return { line: App.model.center(o.line), note: App.model.center(o.note), node: App.model.center(o.node) }; })()`);
+    const els = await parseSvg(svg);
+    const shift = (c) => ({ x: c.x - origin[0], y: c.y - origin[1] });
+    // 直线：水平线段绕中心转 90° 后应变为竖直，端点 (cx, cy∓40)
+    const lc = shift(centers.line);
+    const line = els.find((e) => e.type === 'shape' && e.kind === 'line');
+    assert(line, '导入结果里找不到直线');
+    const p1 = { x: line.x, y: line.y }, p2 = { x: line.x + line.w, y: line.y + line.h };
+    const vertical = (a, b) => near(a.x, lc.x, 0.05) && near(b.x, lc.x, 0.05) && near(a.y, lc.y - 40, 0.05) && near(b.y, lc.y + 40, 0.05);
+    assert(vertical(p1, p2) || vertical(p2, p1), `旋转 90° 的直线端点应竖直，实际 (${p1.x}, ${p1.y}) → (${p2.x}, ${p2.y})，中心 (${lc.x}, ${lc.y})`);
+    // 便签：data-sewo 标记的矩形带 transform → 还原为带角度的便签
+    const note = els.find((e) => e.type === 'note');
+    const nc = shift(centers.note);
+    assert(note && near(note.angle, 30, 0.01) && near(note.w, 160) && near(note.h, 120), `便签角度应为 30，实际 ${note ? note.angle : '缺失'}`);
+    assert(note && near(note.x + note.w / 2, nc.x, 0.05) && near(note.y + note.h / 2, nc.y, 0.05), `便签中心应不变，实际 (${note && note.x + note.w / 2}, ${note && note.y + note.h / 2})`);
+    // 思维导图节点：底板矩形与文字带同一旋转
+    const plates = els.filter((e) => e.type === 'shape' && e.kind === 'rect' && near(e.w, 170) && near(e.h, 46));
+    assert(plates.length === 1 && near(plates[0].angle, 45, 0.01), `节点底板应带 45° 旋转，实际 ${JSON.stringify(plates.map((e) => e.angle))}`);
+    const texts = els.filter((e) => e.type === 'text' && e.text === '节点');
+    assert(texts.length === 1 && near(texts[0].angle, 45, 0.01), `节点文字应为 45°，实际 ${JSON.stringify(texts.map((e) => e.angle))}`);
+    return `直线已竖直、便签 ${note.angle}°、节点底板与文字 ${plates[0].angle}°`;
   });
 
   results = {

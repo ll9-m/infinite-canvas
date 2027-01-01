@@ -139,7 +139,7 @@
       case 'line':
         return '<line x1="' + x + '" y1="' + y + '" x2="' + r(el.x + el.w) + '" y2="' + r(el.y + el.h) +
           '" stroke="' + escapeXml(el.stroke || '#7C3AED') + '" stroke-width="' + sw +
-          '" stroke-linecap="round" fill="none" />';
+          '" stroke-linecap="round" fill="none"' + svgTransform(el) + ' />';
       case 'rect':
       default:
         return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"' + common + ' />';
@@ -243,7 +243,7 @@
           var nfs = el.fontSize || 16;
           /* data-sewo="note" 标记便签：导入时可还原为便签而非普通矩形 */
           parts.push('<rect x="' + r(el.x) + '" y="' + r(el.y) + '" width="' + r(el.w) + '" height="' + r(el.h) +
-            '" rx="6" fill="' + svgEscapeText(el.bg || '#F5D76E') + '" data-sewo="note" />');
+            '" rx="6" fill="' + svgEscapeText(el.bg || '#F5D76E') + '" data-sewo="note"' + svgTransform(el) + ' />');
           var nlines = wrapSvgText(el.text || '', el.w - 20, nfs);
           var nlh = nfs * 1.45;
           var nblock = nlines.length * nlh;
@@ -260,7 +260,7 @@
         case 'mindNode': {
           var mfs = el.fontSize || 15;
           parts.push('<rect x="' + r(el.x) + '" y="' + r(el.y) + '" width="' + r(el.w) + '" height="' + r(el.h) +
-            '" rx="8" fill="' + svgEscapeText(el.color || '#7C3AED') + '" />');
+            '" rx="8" fill="' + svgEscapeText(el.color || '#7C3AED') + '"' + svgTransform(el) + ' />');
           parts.push('<text x="' + r(el.x + el.w / 2) + '" y="' + r(el.y + el.h / 2 + mfs * 0.35) +
             '" font-family="' + escapeXml(fontStack()) + '" font-size="' + mfs + '" font-weight="600" fill="#FFFFFF" text-anchor="middle"' + svgTransform(el) + '>' +
             svgEscapeText(el.text || '') + '</text>');
